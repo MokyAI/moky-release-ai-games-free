@@ -11,6 +11,10 @@
   python3 moky.py token                     用手机号 + 密码换令牌（会提示输入，令牌只打印到标准输出）
   python3 moky.py status                    列出我的游戏、状态、玩家数和审核状态
   python3 moky.py stats <网址名> [--days 30] 每天的新玩家和进入次数
+  python3 moky.py report [网址名] [--days 7] [--md]   运营报告：本期 vs 上期的新玩家、进入次数、审核进度、建议
+
+发布前自检（不用登录，deploy 会自动先跑）：
+  python3 moky.py preflight <产物目录>     检查入口文件、相对路径、大小、外部依赖、存储接口；有「必须改」就返回非 0
   python3 moky.py cover <图片>              上传封面，输出一次性的封面凭证
 
   链接游戏（游戏在你自己的网站上，不改游戏代码；skill：moky-link-ai-games-free）：
@@ -159,6 +163,87 @@ def cmd_submit(a):
     print(f"已收录：{j['name']}　{j['url']}\n现在是私有状态；有 {j.get('public_min', 20)} 位玩家玩过之后进入审核，审核通过后公开。")
 
 
+PF_TEXT = (".html", ".htm", ".js", ".mjs", ".css", ".json")
+PF_LIMIT_FILES, PF_LIMIT_BYTES = 5000, 400 * 1024 * 1024
+PF_ABS_HTML = re.compile(r"(?:src|href)\s*=\s*[\"'](/[^/\"'][^\"']*)[\"']|url\(\s*[\"']?(/[^/)\"'][^)\"']*)")
+PF_ABS_JS = re.compile(r"[\"'`](/(?:assets|static|img|images|audio|sounds|models|textures|fonts)/[^\"'`]{1,80})[\"'`]")
+PF_EXT = re.compile(r"(?:src|href)\s*=\s*[\"'](https?://[^\"'/]+)|url\(\s*[\"']?(https?://[^/)\"']+)|(?:from|import)\s*\(?\s*[\"'](https?://[^\"'/]+)|fetch\(\s*[\"'](https?://[^\"'/]+)")
+
+
+def preflight(root, quiet=False):
+    """发布前自检（本地、只读）。→ (errors, warnings)。errors = 部署一定会失败或游戏打不开；warnings = 很可能有问题。"""
+    errors, warnings = [], []
+    if not os.path.isdir(root):
+        return [f"{root} 不是目录"], []
+    if not os.path.isfile(os.path.join(root, "index.html")):
+        errors.append("根目录没有 index.html：请指向构建产物目录（通常是 dist/），不要指向源码目录或它的上一级")
+    n, total, abs_hits, ext_hits, store_hits, open_hits = 0, 0, [], set(), [], []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in (".git", "node_modules")]
+        for fn in files:
+            if fn == ".DS_Store" or fn.endswith(".map"):
+                continue
+            path = os.path.join(d, fn)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            size = os.path.getsize(path)
+            n += 1
+            total += size
+            low = fn.lower()
+            if not low.endswith(PF_TEXT) or size > 8 * 1024 * 1024:
+                continue
+            try:
+                t = open(path, encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            if low.endswith((".html", ".htm", ".css")):
+                for m in PF_ABS_HTML.finditer(t):
+                    abs_hits.append(f"{rel}: {(m.group(1) or m.group(2))[:60]}")
+            if low.endswith((".js", ".mjs")):
+                for m in PF_ABS_JS.finditer(t):
+                    abs_hits.append(f"{rel}: {m.group(1)[:60]}")
+            for m in PF_EXT.finditer(t):
+                host = next(g for g in m.groups() if g)
+                if not re.match(r"https?://(localhost|127\.0\.0\.1)", host):
+                    ext_hits.add(host)
+            for api in ("localStorage", "sessionStorage", "indexedDB", "document.cookie"):
+                if api in t and "moky-safe-storage" not in t:   # 带这个标记的是已经包好 try / catch 的安全存储（模板里的 storage.js）
+                    store_hits.append(f"{rel}: {api}")
+            if re.search(r"\bwindow\.open\s*\(", t):
+                open_hits.append(rel)
+    if n > PF_LIMIT_FILES:
+        errors.append(f"文件太多：{n} 个，上限 {PF_LIMIT_FILES}")
+    if total > PF_LIMIT_BYTES:
+        errors.append(f"太大：解开后 {total / 1048576:.0f} MB，上限 400 MB（zip 上限 100 MB）")
+    elif total > 100 * 1024 * 1024:
+        warnings.append(f"解开后 {total / 1048576:.0f} MB，压缩后可能超过 100 MB 上限：压缩贴图和音频")
+    if abs_hits:
+        more = f"\n      …共 {len(abs_hits)} 处" if len(abs_hits) > 8 else ""
+        errors.append("用了以 / 开头的绝对路径（部署在子路径下会加载不到），改成相对路径（Vite 设 base: './'）：\n      " + "\n      ".join(abs_hits[:8]) + more)
+    if ext_hits:
+        warnings.append("引用了外部地址（游戏在隔离环境里运行，外部 CDN ／ 字体 ／ 统计 ／ 接口可能被拦）——把依赖打进包里：" + "、".join(sorted(ext_hits)[:8]))
+    if store_hits:
+        warnings.append("用到了本地存储（隔离环境里 localStorage / sessionStorage / IndexedDB / cookie 不可用，直接访问会抛错）——每处都包上 try / catch，存档放内存：\n      " + "\n      ".join(store_hits[:8]))
+    if open_hits:
+        warnings.append("用到了 window.open（隔离环境里不能开新窗口）：" + "、".join(open_hits[:5]))
+    if not quiet:
+        print(f"检查 {root}：{n} 个文件，{total / 1048576:.1f} MB")
+        for e in errors:
+            print("  ✗ 必须改：" + e)
+        for w in warnings:
+            print("  ! 建议改：" + w)
+        if not errors and not warnings:
+            print("  ✓ 没发现问题，可以部署")
+        elif not errors:
+            print("  ✓ 没有必须改的问题；建议项不改也能部署，但游戏可能有功能不正常")
+    return errors, warnings
+
+
+def cmd_preflight(a):
+    errors, _ = preflight(a.dir)
+    if errors:
+        sys.exit(2)
+
+
 def make_zip(root):
     if not os.path.isfile(os.path.join(root, "index.html")):
         die(f"{root} 里没有 index.html。请指向构建产物目录（通常是 dist/）。")
@@ -183,6 +268,9 @@ def cmd_deploy(a):
     check_fields(a)
     if not re.fullmatch(r"[a-z][a-z0-9-]{2,30}", a.name):
         die("网址名要小写字母开头，3–31 位，只含小写字母、数字、连字符")
+    errors, _ = preflight(a.dir)
+    if errors and not a.force:
+        die("发布前自检没通过（见上面「必须改」）。改好再部署；确实要跳过请加 --force。", 2)
     data = make_zip(a.dir)
     q = {"name": a.name, "title": a.title, "intro": a.intro, "cat": a.cat}
     if a.cover:
@@ -263,6 +351,69 @@ def cmd_find(a):
         print(f"{g['title']}\t{g['cat']}\t{g['plays']} 次\t{g['url']}\n    {g['intro']}")
 
 
+def _period(days_list, days):
+    """stats 的 days（从旧到新）→ ((本期新玩家, 本期进入), (上期新玩家, 上期进入))"""
+    cur, prev = days_list[-days:], days_list[-2 * days:-days]
+    f = lambda xs: (sum(d.get("new_players", 0) for d in xs), sum(d.get("opens", 0) for d in xs))
+    return f(cur), f(prev)
+
+
+def _delta(a, b):
+    if b == 0:
+        return "新增" if a else "—"
+    p = (a - b) * 100 / b
+    return f"{'+' if p >= 0 else ''}{p:.0f}%"
+
+
+def cmd_report(a):
+    games = need_ok(*call("/games/mine"), "查询")["games"]
+    if a.name:
+        games = [g for g in games if g["name"] == a.name]
+        if not games:
+            die(f"没有叫 {a.name} 的游戏。先运行 status 看看名字。")
+    days = max(1, min(45, a.days))
+    rows, tips = [], []
+    for g in games:
+        st, j = call("/games/stats", query={"name": g["name"], "days": max(7, days * 2)})
+        if st != 200:
+            continue
+        (cn, co), (pn, po) = _period(j["days"], days)
+        rv = g.get("review")
+        state = ("已公开" if g.get("public") else "审核中" if rv == "pending" else f"未通过：{g.get('review_note') or ''}" if rv == "rejected"
+                 else f"私有 {g.get('players', 0)}/{g.get('public_min', 20)}")
+        rows.append((g["name"], g["title"], g["status"], state, j["players"], cn, _delta(cn, pn), co, _delta(co, po)))
+        if g["status"] != "live":
+            tips.append(f"{g['title']}：状态是 {g['status']}" + (f"（{g['error']}）" if g.get("error") else "") + "，先修好再推广")
+        elif rv == "rejected":
+            tips.append(f"{g['title']}：审核没通过（{g.get('review_note') or '看创作中心'}），改好后用同一个网址名重新部署")
+        elif not g.get("public") and rv != "pending":
+            left = max(0, g.get("public_min", 20) - g.get("players", 0))
+            tips.append(f"{g['title']}：还差 {left} 位玩家进入审核——把链接 {g.get('url') or ''} 发到群里、社交平台")
+        elif co == 0:
+            tips.append(f"{g['title']}：最近 {days} 天没人进入——换封面 ／ 简介，或在社交平台发一段玩法视频")
+        elif pn and cn < pn:
+            tips.append(f"{g['title']}：新玩家比上期少——试试更新玩法再发一版")
+    if a.md:
+        print(f"# Moky 运营报告（最近 {days} 天 vs 上 {days} 天）\n")
+        print("| 游戏 | 状态 | 审核 | 累计玩家 | 新玩家 | 变化 | 进入次数 | 变化 |\n|---|---|---|---|---|---|---|---|")
+        for r in rows:
+            print(f"| {r[1]}（`{r[0]}`） | {r[2]} | {r[3]} | {r[4]} | {r[5]} | {r[6]} | {r[7]} | {r[8]} |")
+        if not rows:
+            print("| （还没有游戏） | | | | | | | |")
+        if tips:
+            print("\n## 建议\n")
+            for t in tips:
+                print(f"- {t}")
+        return
+    print(f"最近 {days} 天 vs 上 {days} 天")
+    for r in rows:
+        print(f"{r[1]}（{r[0]}）\t{r[2]}\t{r[3]}\t累计 {r[4]}\t新玩家 {r[5]}（{r[6]}）\t进入 {r[7]}（{r[8]}）")
+    if not rows:
+        print("还没有游戏。")
+    for t in tips:
+        print("建议：" + t)
+
+
 def cmd_remove(a):
     if not a.yes:
         die("撤下后游戏的统一地址会失效。确认请加 --yes。")
@@ -281,13 +432,15 @@ def main():
     for name, f in (("submit", cmd_submit), ("deploy", cmd_deploy)):
         p = sub.add_parser(name)
         if name == "deploy":
-            p.add_argument("dir"); p.add_argument("--name", required=True)
+            p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--force", action="store_true")
         else:
             p.add_argument("--key", required=True); p.add_argument("--name", required=True)
         p.add_argument("--title", required=True); p.add_argument("--intro", required=True); p.add_argument("--cat", required=True); p.add_argument("--cover")
         p.set_defaults(f=f)
     p = sub.add_parser("remove"); p.add_argument("name"); p.add_argument("--yes", action="store_true"); p.set_defaults(f=cmd_remove)
     p = sub.add_parser("stats"); p.add_argument("name"); p.add_argument("--days", type=int, default=30); p.set_defaults(f=cmd_stats)
+    p = sub.add_parser("report"); p.add_argument("name", nargs="?"); p.add_argument("--days", type=int, default=7); p.add_argument("--md", action="store_true"); p.set_defaults(f=cmd_report)
+    p = sub.add_parser("preflight"); p.add_argument("dir"); p.set_defaults(f=cmd_preflight)
     p = sub.add_parser("find"); p.add_argument("query", nargs="?"); p.add_argument("--cat"); p.add_argument("--sort", choices=["plays", "new", "none"], default="plays")
     p.add_argument("--limit", type=int, default=20); p.add_argument("--region", choices=["cn", "intl"], default="cn"); p.add_argument("--lang", default="zh"); p.add_argument("--json", action="store_true")
     p.set_defaults(f=cmd_find)

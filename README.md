@@ -54,17 +54,16 @@ python3 scripts/moky.py status
 - 刚上架是**私有状态**：玩家登录后才能玩。有 **20 位玩家**玩过之后（开发者自己不算）进入**审核**，审核通过后在首页公开，国内外两个站同步上线。
 - 每个账号最多 5 款游戏（云部署和链接合计）。
 
-## Moky 技能家族
+## Moky 技能家族（开发 → 检查 → 发布 → 运营）
 
-| 仓库 | 做什么 | 要登录 |
-|---|---|---|
-| [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | 免费云部署：把游戏文件交给平台托管 | 是 |
-| [moky-link-ai-games-free](https://github.com/MokyAI/moky-link-ai-games-free) | 免费链接：游戏留在你自己的网站上，接入平台 | 是 |
-| [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | 管理我的游戏：状态、数据、更新、下架、官方接口 | 是 |
-| [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | 查找平台上的 AI 游戏 | 是 |
-| [moky-create-ai-games](https://github.com/MokyAI/moky-create-ai-games) | 图片 / 小说 / 视频生成游戏（即将推出） | 是 |
-| [moky-cli](https://github.com/MokyAI/moky-cli) | 所有技能共用的命令行工具 | — |
-| [moky-skills](https://github.com/MokyAI/moky-skills) | 全部技能合集，一次安装 | — |
+| 仓库 | 做什么 |
+|---|---|
+| [moky-build-ai-games](https://github.com/MokyAI/moky-build-ai-games) | 开发：规范、起步模板、发布前自检 |
+| [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | 发布：免费云部署 |
+| [moky-link-ai-games-free](https://github.com/MokyAI/moky-link-ai-games-free) | 发布：免费链接你网站上的游戏 |
+| [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | 运营：状态、审核、运营报告、更新、下架 |
+| [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | 查找 AI 游戏 |
+| [moky-skills](https://github.com/MokyAI/moky-skills) | 全部技能合集 |
 
 ## 规则和条款
 

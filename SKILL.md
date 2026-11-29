@@ -31,9 +31,10 @@ When the request is really about something else, hand over to the sibling skill 
 
 | The user wants to… | Use |
 |---|---|
+| make a web game (or fix one) so it runs on Moky | moky-build |
 | host a finished game's files on Moky | moky-deploy |
 | plug a game already on their own site into Moky | moky-link |
-| check status, review, stats, update or take down their games | moky-manage |
+| check status, review, stats, reports; update or take down | moky-manage |
 | find games to play | moky-find |
 
 ## Steps

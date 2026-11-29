@@ -42,17 +42,16 @@ python3 scripts/moky.py status                                             # sta
 - Up to 5 games per account (deploy + link combined).
 - Keep `moky-verify.txt` online; Moky may take the game down if it disappears.
 
-## The Moky skill family
+## The Moky skill family (build → check → publish → grow)
 
-| Repo | What it does | Sign-in |
-|---|---|---|
-| [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | Free cloud deploy — hand your game files to Moky | Yes |
-| [moky-link-ai-games-free](https://github.com/MokyAI/moky-link-ai-games-free) | Free link — keep the game on your own site, plug it into Moky | Yes |
-| [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | Manage your games — status, stats, updates, take-down, API | Yes |
-| [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | Find AI games to play | Yes |
-| [moky-create-ai-games](https://github.com/MokyAI/moky-create-ai-games) | Image / novel / video → game (coming soon) | Yes |
-| [moky-cli](https://github.com/MokyAI/moky-cli) | The command-line tool every skill uses | — |
-| [moky-skills](https://github.com/MokyAI/moky-skills) | All skills in one install | — |
+| Repo | What it does |
+|---|---|
+| [moky-build-ai-games](https://github.com/MokyAI/moky-build-ai-games) | Build: requirements, starter template, pre-flight check |
+| [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | Publish: free cloud deploy |
+| [moky-link-ai-games-free](https://github.com/MokyAI/moky-link-ai-games-free) | Publish: link a game on your own site, free |
+| [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | Grow: status, review, reports, updates, take-down |
+| [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | Find AI games |
+| [moky-skills](https://github.com/MokyAI/moky-skills) | Every skill in one place |
 
 ## Terms
 
