@@ -103,6 +103,8 @@ def cmd_status(a):
     j = need_ok(*call("/games/mine"), "查询")
     if not j["games"]:
         print("还没有游戏。")
+    else:
+        print("网址名\t名称\t方式\t状态\t公开进度\t地址")
     for g in j["games"]:
         kind = "链接收录" if g.get("kind") == "frame" else "云部署"
         rv = g.get("review")
@@ -281,6 +283,7 @@ def cmd_deploy(a):
     if not re.fullmatch(r"[a-z][a-z0-9-]{2,30}", a.name):
         die("网址名要小写字母开头，3–31 位，只含小写字母、数字、连字符")
     errors, _ = preflight(a.dir)
+    sys.stdout.flush()   # 自检结果先出来，再打包上传（不然和后面的提示顺序乱）
     if errors and not a.force:
         die("发布前自检没通过（见上面「必须改」）。改好再部署；确实要跳过请加 --force。", 2)
     data = make_zip(a.dir)
