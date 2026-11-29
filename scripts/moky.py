@@ -105,14 +105,20 @@ def cmd_status(a):
     if not j["games"]:
         print("还没有游戏。")
     else:
-        print("网址名\t名称\t方式\t状态\t公开进度\t发布于\t地址")
+        print("网址名\t名称\t方式\t状态\t推荐进度\t收费\t发布于（北京时间）\t地址")
     for g in j["games"]:
         kind = "链接收录" if g.get("kind") == "frame" else "云部署"
         rv = g.get("review")
         vis = ("已进入新品推荐" if g.get("public") else "新品推荐审核中" if rv == "pending" else
                f"新品推荐未通过：{g.get('review_note') or ''}" if rv == "rejected" else f"已上架，{g.get('players', 0)}/{g.get('public_min', 20)} 位玩家后进入新品推荐")
         err = f"　错误：{g['error']}" if g.get("error") else ""
-        print(f"{g['name']}\t{g['title']}\t{kind}\t{g['status']}\t{vis}\t{_day(g.get('created'))}\t{g.get('url') or ''}{err}")
+        print(f"{g['name']}\t{g['title']}\t{kind}\t{g['status']}\t{vis}\t{_price_txt(g.get('price'))}\t{_day(g.get('created'))}\t{g.get('url') or ''}{err}")
+
+
+def _price_txt(p):
+    if not p or p.get("mode") == "free":
+        return "免费"
+    return f"{'每次' if p['mode'] == 'per_play' else '买断'} {p.get('credits', 0)} 积分" + (f"，试玩 {p['trial']} 分钟" if p.get("trial") else "")
 
 
 def _day(ts):
@@ -191,7 +197,7 @@ def preflight(root, quiet=False):
         return [f"{root} 不是目录"], []
     if not os.path.isfile(os.path.join(root, "index.html")):
         errors.append("根目录没有 index.html：请指向构建产物目录（通常是 dist/），不要指向源码目录或它的上一级")
-    n, total, abs_hits, ext_hits, store_hits, open_hits, sandbox_hits = 0, 0, [], set(), [], [], []
+    n, total, abs_hits, ext_hits, store_hits, open_hits, sandbox_hits, big_files = 0, 0, [], set(), [], [], [], []
     for d, dirs, files in os.walk(root):
         dirs[:] = [x for x in dirs if x not in (".git", "node_modules")]
         for fn in files:
@@ -202,6 +208,8 @@ def preflight(root, quiet=False):
             size = os.path.getsize(path)
             n += 1
             total += size
+            if size > 100 * 1024 * 1024:
+                big_files.append(f"{rel}（{size / 1048576:.0f} MB）")
             low = fn.lower()
             if not low.endswith(PF_TEXT) or size > 8 * 1024 * 1024:
                 continue
@@ -224,9 +232,11 @@ def preflight(root, quiet=False):
                     store_hits.append(f"{rel}: {api}")
             if re.search(r"\bwindow\.open\s*\(", t):
                 open_hits.append(rel)
-            for pat, what in ((r"\b(?:window\.)?(?:alert|confirm|prompt)\s*\(", "alert / confirm / prompt"), (r"getUserMedia|navigator\.geolocation", "摄像头 ／ 麦克风 ／ 定位")):
+            for pat, what in ((r"getUserMedia|navigator\.geolocation", "摄像头 ／ 麦克风 ／ 定位"), (r"new\s+(?:Shared)?Worker\s*\(\s*[\"'`]", "new Worker('文件路径')（隔离环境里要用 Blob 方式创建）"), (r"credentials\s*:\s*[\"']include", "credentials: 'include'（不会带上任何登录信息）")):
                 if low.endswith((".js", ".mjs", ".html", ".htm")) and re.search(pat, t):
                     sandbox_hits.append(f"{rel}: {what}")
+    if big_files:
+        errors.append("单个文件超过 100 MB：" + "、".join(big_files[:5]))
     if n > PF_LIMIT_FILES:
         errors.append(f"文件太多：{n} 个，上限 {PF_LIMIT_FILES}")
     if total > PF_LIMIT_BYTES:
@@ -247,7 +257,7 @@ def preflight(root, quiet=False):
     if open_hits:
         warnings.append("用到了 window.open（隔离环境里不能开新窗口）：" + "、".join(open_hits[:5]))
     if sandbox_hits:
-        warnings.append("用到了隔离环境里不能用的功能（alert / confirm / prompt 弹窗不会出现；摄像头、麦克风、定位拿不到）——换成游戏里自己画的界面：\n      " + "\n      ".join(sandbox_hits[:8]))
+        warnings.append("用到了隔离环境里不能用的写法（摄像头 ／ 麦克风 ／ 定位拿不到；Worker 要用 Blob 方式创建；跨站请求不会带登录信息）：\n      " + "\n      ".join(sandbox_hits[:8]))
     if not quiet:
         print(f"检查 {root}：{n} 个文件，{total / 1048576:.1f} MB")
         for e in errors:
@@ -375,7 +385,8 @@ def cmd_find(a):
         out.sort(key=lambda g: -(g["plays"] or 0))
     elif a.sort == "new":
         out.sort(key=lambda g: not g["new"])
-    out = out[: a.limit]
+    fresh = [g for g in out if g["new"] and g["cat"].endswith("新上架")]
+    out = [g for g in out if g not in fresh][: a.limit] + fresh[:5]   # 新上架的作品排在后面但不会被截掉
     if a.json:
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return
@@ -422,7 +433,7 @@ def cmd_report(a):
         rv = g.get("review")
         state = ("已进入新品推荐" if g.get("public") else "新品推荐审核中" if rv == "pending" else f"新品推荐未通过：{g.get('review_note') or ''}" if rv == "rejected"
                  else f"已上架 {g.get('players', 0)}/{g.get('public_min', 20)}")
-        rows.append((g["name"], g["title"], ZH.get(g["status"], g["status"]), state, j["players"], cn, _delta(cn, pn), co, _delta(co, po), upd, pub))
+        rows.append((g["name"], g["title"], ZH.get(g["status"], g["status"]), state, j["players"], cn, _delta(cn, pn), co, _delta(co, po), upd, pub, _price_txt(g.get("price"))))
         if g["status"] != "live":
             tips.append(f"{g['title']}：状态是 {g['status']}" + (f"（{g['error']}）" if g.get("error") else "") + "，先修好再推广")
         elif rv == "rejected":
@@ -438,11 +449,11 @@ def cmd_report(a):
         print(f"# Moky 运营报告（最近 {days} 天 vs 上 {days} 天）\n")
         if span:
             print(f"本期：{span}。累计玩家 = 登录后玩过的人数（开发者自己不算）；进入次数 = 每次打开游戏。\n")
-        print("| 游戏 | 状态 | 审核 | 发布于 | 最近更新 | 累计玩家 | 新玩家 | 变化 | 进入次数 | 变化 |\n|---|---|---|---|---|---|---|---|---|---|")
+        print("| 游戏 | 状态 | 新品推荐 | 收费 | 发布于 | 最近更新 | 累计玩家 | 新玩家 | 变化 | 进入次数 | 变化 |\n|---|---|---|---|---|---|---|---|---|---|---|")
         for r in rows:
-            print(f"| {r[1]}（`{r[0]}`） | {r[2]} | {r[3]} | {r[10]} | {r[9]} | {r[4]} | {r[5]} | {r[6]} | {r[7]} | {r[8]} |")
+            print(f"| {r[1]}（`{r[0]}`） | {r[2]} | {r[3]} | {r[11]} | {r[10]} | {r[9]} | {r[4]} | {r[5]} | {r[6]} | {r[7]} | {r[8]} |")
         if not rows and not skipped:
-            print("| （还没有游戏） | | | | | | | | | |")
+            print("| （还没有游戏） | | | | | | | | | | |")
         for x in skipped:
             print(f"\n> 注意：{x}")
         if tips:
