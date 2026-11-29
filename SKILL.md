@@ -27,15 +27,17 @@ Every Moky skill acts on the user's own Moky account, so it needs their login to
 - The user says 「以链接游戏的方式」 (or 「收录的方式」).
 - The game needs its own back-end or multiplayer server (cloud deploy can't host that).
 
-When the request is really about something else, hand over to the sibling skill instead:
+When the request is really about something else, hand over to the sibling skill instead (skill name → repo to install):
 
-| The user wants to… | Use |
-|---|---|
-| make a web game (or fix one) so it runs on Moky | moky-build |
-| host a finished game's files on Moky | moky-deploy |
-| plug a game already on their own site into Moky | moky-link |
-| check status, review, stats, reports; update or take down | moky-manage |
-| find games to play | moky-find |
+| The user wants to… | Skill | Repo |
+|---|---|---|
+| make a web game (or fix one) so it runs on Moky | moky-build | MokyAI/moky-build-ai-games |
+| host a finished game's files on Moky | moky-deploy | MokyAI/moky-deploy-ai-games-free |
+| plug a game already on their own site into Moky | moky-link | MokyAI/moky-link-ai-games-free |
+| check status, review, stats, reports; update or take down | moky-manage | MokyAI/moky-manage-my-games |
+| find games to play | moky-find | MokyAI/moky-find-ai-games |
+
+Answer the user in their own language; the tool prints Chinese, so translate what you report when the user writes in another language.
 
 ## Steps
 

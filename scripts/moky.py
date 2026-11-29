@@ -311,10 +311,13 @@ def cmd_stats(a):
     if st != 200:
         need_ok(st, j, "查询数据")
     print(f"{j['name']}：累计 {j['players']} 位玩家")
-    print("日期\t新玩家\t进入次数")
-    for d in reversed(j["days"]):
-        if d.get("opens") or d.get("new_players"):
-            print(f"{d['date']}\t{d['new_players']}\t{d['opens']}")
+    rows = [d for d in reversed(j["days"]) if d.get("opens") or d.get("new_players")]
+    if not rows:
+        print(f"{j['days'][0]['date']} 到 {j['days'][-1]['date']}（北京时间）这段时间没有数据：没有新玩家，也没人进入。")
+        return
+    print("日期（北京时间）\t新玩家\t进入次数")
+    for d in rows:
+        print(f"{d['date']}\t{d['new_players']}\t{d['opens']}")
 
 
 INTL_API = "https://api.moky.ai/app/v1"
@@ -387,17 +390,22 @@ def cmd_report(a):
         games = [g for g in games if g["name"] == a.name]
         if not games:
             die(f"没有叫 {a.name} 的游戏。先运行 status 看看名字。")
-    days = max(1, min(45, a.days))
-    rows, tips = [], []
+    days = max(1, min(45, a.days))   # stats 最多取 90 天 = 本期 ＋ 上期各 45 天
+    rows, tips, skipped, span = [], [], [], ""
+    ZH = {"live": "已上线", "queued": "部署中", "uploading": "上传中", "removing": "下架中", "failed": "部署失败", "removed": "已下架"}
     for g in games:
         st, j = call("/games/stats", query={"name": g["name"], "days": max(7, days * 2)})
         if st != 200:
+            skipped.append(f"{g['title']}（{g['name']}）：数据取不到（{j.get('error', st)}）")
             continue
+        if not span and j.get("days"):
+            span = f"{j['days'][-days]['date']} 至 {j['days'][-1]['date']}（北京时间，含今天）"
         (cn, co), (pn, po) = _period(j["days"], days)
+        upd = time.strftime("%m-%d %H:%M", time.gmtime((g.get("updated") or 0) + 28800)) if g.get("updated") else ""
         rv = g.get("review")
         state = ("已公开" if g.get("public") else "审核中" if rv == "pending" else f"未通过：{g.get('review_note') or ''}" if rv == "rejected"
                  else f"私有 {g.get('players', 0)}/{g.get('public_min', 20)}")
-        rows.append((g["name"], g["title"], g["status"], state, j["players"], cn, _delta(cn, pn), co, _delta(co, po)))
+        rows.append((g["name"], g["title"], ZH.get(g["status"], g["status"]), state, j["players"], cn, _delta(cn, pn), co, _delta(co, po), upd))
         if g["status"] != "live":
             tips.append(f"{g['title']}：状态是 {g['status']}" + (f"（{g['error']}）" if g.get("error") else "") + "，先修好再推广")
         elif rv == "rejected":
@@ -411,21 +419,27 @@ def cmd_report(a):
             tips.append(f"{g['title']}：新玩家比上期少——试试更新玩法再发一版")
     if a.md:
         print(f"# Moky 运营报告（最近 {days} 天 vs 上 {days} 天）\n")
-        print("| 游戏 | 状态 | 审核 | 累计玩家 | 新玩家 | 变化 | 进入次数 | 变化 |\n|---|---|---|---|---|---|---|---|")
+        if span:
+            print(f"本期：{span}。累计玩家 = 登录后玩过的人数（开发者自己不算）；进入次数 = 每次打开游戏。\n")
+        print("| 游戏 | 状态 | 审核 | 最近更新 | 累计玩家 | 新玩家 | 变化 | 进入次数 | 变化 |\n|---|---|---|---|---|---|---|---|---|")
         for r in rows:
-            print(f"| {r[1]}（`{r[0]}`） | {r[2]} | {r[3]} | {r[4]} | {r[5]} | {r[6]} | {r[7]} | {r[8]} |")
-        if not rows:
-            print("| （还没有游戏） | | | | | | | |")
+            print(f"| {r[1]}（`{r[0]}`） | {r[2]} | {r[3]} | {r[9]} | {r[4]} | {r[5]} | {r[6]} | {r[7]} | {r[8]} |")
+        if not rows and not skipped:
+            print("| （还没有游戏） | | | | | | | | |")
+        for x in skipped:
+            print(f"\n> 注意：{x}")
         if tips:
             print("\n## 建议\n")
             for t in tips:
                 print(f"- {t}")
         return
-    print(f"最近 {days} 天 vs 上 {days} 天")
+    print(f"最近 {days} 天 vs 上 {days} 天" + (f"（本期 {span}）" if span else ""))
     for r in rows:
-        print(f"{r[1]}（{r[0]}）\t{r[2]}\t{r[3]}\t累计 {r[4]}\t新玩家 {r[5]}（{r[6]}）\t进入 {r[7]}（{r[8]}）")
-    if not rows:
+        print(f"{r[1]}（{r[0]}）\t{r[2]}\t{r[3]}\t最近更新 {r[9]}\t累计 {r[4]}\t新玩家 {r[5]}（{r[6]}）\t进入 {r[7]}（{r[8]}）")
+    if not rows and not skipped:
         print("还没有游戏。")
+    for x in skipped:
+        print("注意：" + x)
     for t in tips:
         print("建议：" + t)
 

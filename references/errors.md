@@ -17,3 +17,4 @@ Every API error comes back as JSON with an `error` field (sometimes a `reason` t
 | `proof_mismatch` | The file doesn't contain this key | Put the key from step 2 in the file and republish |
 | `not_embeddable` | The site forbids framing (`x_frame_options` / `frame_ancestors`) | Allow `https://clawapps.cn` as a frame ancestor; if impossible, use moky-deploy |
 | `fetch_failed` | DNS, TLS, non-200, private address, non-default port or too many redirects | Fix what the reason says: public, reachable, default port, valid certificate |
+| `bad_response` / cannot connect | Network problem or the site is busy | Wait a moment and retry once; don't loop |
