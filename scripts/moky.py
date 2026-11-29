@@ -18,7 +18,7 @@
   python3 moky.py preflight <产物目录>     检查入口文件、相对路径、大小、外部依赖、存储接口；有「必须改」就返回非 0
   python3 moky.py cover <图片>              上传封面，输出一次性的封面凭证
 
-  链接游戏（游戏在你自己的网站上，不改游戏代码；skill：moky-link-ai-games-free）：
+  链接游戏（游戏在你自己的网站上，不改游戏代码；skill：moky-release-ai-games-free）：
   python3 moky.py key <游戏链接>            领取接入密钥；把它写进 moky-verify.txt 放到游戏目录并发布
   python3 moky.py check <游戏链接> <密钥>   自检：归属文件在不在、网站是否允许被嵌入
   python3 moky.py submit --key <密钥> --name <网址名> --title <名称> --intro <介绍> --cat <分类> [--cover <图片>]
@@ -26,6 +26,7 @@
   免费云部署（把游戏文件交给平台托管；skill：moky-deploy-ai-games-free）：
   python3 moky.py deploy <产物目录> --name <网址名> --title <名称> --intro <介绍> --cat <分类> [--cover <图片>]
 
+  python3 moky.py price <网址名> --mode free|per_play|buyout [--credits N] [--trial 分钟]   收费设置（付费模式积分 1–9999，试玩 0–30 分钟）
   python3 moky.py remove <平台上的名字>     从平台撤下一款游戏（需要加 --yes 确认）
 
 令牌只从环境变量 MOKY_TOKEN 读取；本工具不会把令牌或密码写进任何文件。
@@ -104,14 +105,24 @@ def cmd_status(a):
     if not j["games"]:
         print("还没有游戏。")
     else:
-        print("网址名\t名称\t方式\t状态\t公开进度\t地址")
+        print("网址名\t名称\t方式\t状态\t公开进度\t发布于\t地址")
     for g in j["games"]:
         kind = "链接收录" if g.get("kind") == "frame" else "云部署"
         rv = g.get("review")
         vis = ("已公开（首页展示）" if g.get("public") else "审核中（通过后国内外同步公开）" if rv == "pending" else
                f"未通过审核：{g.get('review_note') or ''}" if rv == "rejected" else f"私有，{g.get('players', 0)}/{g.get('public_min', 20)} 位玩家后提交审核")
         err = f"　错误：{g['error']}" if g.get("error") else ""
-        print(f"{g['name']}\t{g['title']}\t{kind}\t{g['status']}\t{vis}\t{g.get('url') or ''}{err}")
+        print(f"{g['name']}\t{g['title']}\t{kind}\t{g['status']}\t{vis}\t{_day(g.get('created'))}\t{g.get('url') or ''}{err}")
+
+
+def _day(ts):
+    return time.strftime("%Y-%m-%d", time.gmtime(ts + 28800)) if ts else ""
+
+
+def cmd_price(a):
+    j = need_ok(*call("/games/price", {"name": a.name, "mode": a.mode, "credits": a.credits, "trial": a.trial}), "收费设置")
+    p = j["price"]
+    print(f"{a.name}：" + ("免费" if p["mode"] == "free" else f"{'每次' if p['mode'] == 'per_play' else '买断'} {p['credits']} 积分，试玩 {p['trial']} 分钟") + "（国内支付开通后开始收费）")
 
 
 def cmd_cover(a):
@@ -402,10 +413,11 @@ def cmd_report(a):
             span = f"{j['days'][-days]['date']} 至 {j['days'][-1]['date']}（北京时间，含今天）"
         (cn, co), (pn, po) = _period(j["days"], days)
         upd = time.strftime("%m-%d %H:%M", time.gmtime((g.get("updated") or 0) + 28800)) if g.get("updated") else ""
+        pub = _day(g.get("created"))
         rv = g.get("review")
         state = ("已公开" if g.get("public") else "审核中" if rv == "pending" else f"未通过：{g.get('review_note') or ''}" if rv == "rejected"
                  else f"私有 {g.get('players', 0)}/{g.get('public_min', 20)}")
-        rows.append((g["name"], g["title"], ZH.get(g["status"], g["status"]), state, j["players"], cn, _delta(cn, pn), co, _delta(co, po), upd))
+        rows.append((g["name"], g["title"], ZH.get(g["status"], g["status"]), state, j["players"], cn, _delta(cn, pn), co, _delta(co, po), upd, pub))
         if g["status"] != "live":
             tips.append(f"{g['title']}：状态是 {g['status']}" + (f"（{g['error']}）" if g.get("error") else "") + "，先修好再推广")
         elif rv == "rejected":
@@ -421,11 +433,11 @@ def cmd_report(a):
         print(f"# Moky 运营报告（最近 {days} 天 vs 上 {days} 天）\n")
         if span:
             print(f"本期：{span}。累计玩家 = 登录后玩过的人数（开发者自己不算）；进入次数 = 每次打开游戏。\n")
-        print("| 游戏 | 状态 | 审核 | 最近更新 | 累计玩家 | 新玩家 | 变化 | 进入次数 | 变化 |\n|---|---|---|---|---|---|---|---|---|")
+        print("| 游戏 | 状态 | 审核 | 发布于 | 最近更新 | 累计玩家 | 新玩家 | 变化 | 进入次数 | 变化 |\n|---|---|---|---|---|---|---|---|---|---|")
         for r in rows:
-            print(f"| {r[1]}（`{r[0]}`） | {r[2]} | {r[3]} | {r[9]} | {r[4]} | {r[5]} | {r[6]} | {r[7]} | {r[8]} |")
+            print(f"| {r[1]}（`{r[0]}`） | {r[2]} | {r[3]} | {r[10]} | {r[9]} | {r[4]} | {r[5]} | {r[6]} | {r[7]} | {r[8]} |")
         if not rows and not skipped:
-            print("| （还没有游戏） | | | | | | | | |")
+            print("| （还没有游戏） | | | | | | | | | |")
         for x in skipped:
             print(f"\n> 注意：{x}")
         if tips:
@@ -435,7 +447,7 @@ def cmd_report(a):
         return
     print(f"最近 {days} 天 vs 上 {days} 天" + (f"（本期 {span}）" if span else ""))
     for r in rows:
-        print(f"{r[1]}（{r[0]}）\t{r[2]}\t{r[3]}\t最近更新 {r[9]}\t累计 {r[4]}\t新玩家 {r[5]}（{r[6]}）\t进入 {r[7]}（{r[8]}）")
+        print(f"{r[1]}（{r[0]}）\t{r[2]}\t{r[3]}\t发布于 {r[10]}\t最近更新 {r[9]}\t累计 {r[4]}\t新玩家 {r[5]}（{r[6]}）\t进入 {r[7]}（{r[8]}）")
     if not rows and not skipped:
         print("还没有游戏。")
     for x in skipped:
@@ -476,6 +488,7 @@ def main():
     p = sub.add_parser("stats"); p.add_argument("name"); p.add_argument("--days", type=int, default=30); p.set_defaults(f=cmd_stats)
     p = sub.add_parser("report"); p.add_argument("name", nargs="?"); p.add_argument("--days", type=int, default=7); p.add_argument("--md", action="store_true"); p.set_defaults(f=cmd_report)
     p = sub.add_parser("preflight"); p.add_argument("dir"); p.set_defaults(f=cmd_preflight)
+    p = sub.add_parser("price"); p.add_argument("name"); p.add_argument("--mode", required=True, choices=["free", "per_play", "buyout"]); p.add_argument("--credits", type=int, default=0); p.add_argument("--trial", type=int, default=0); p.set_defaults(f=cmd_price)
     sub.add_parser("whoami").set_defaults(f=cmd_whoami)
     p = sub.add_parser("find"); p.add_argument("query", nargs="?"); p.add_argument("--cat"); p.add_argument("--sort", choices=["plays", "new", "none"], default="plays")
     p.add_argument("--limit", type=int, default=20); p.add_argument("--region", choices=["cn", "intl"], default="cn"); p.add_argument("--lang", default="zh"); p.add_argument("--json", action="store_true")

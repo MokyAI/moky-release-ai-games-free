@@ -1,10 +1,10 @@
 ---
-name: moky-link
+name: moky-release
 description: "Link a web game that already lives on the user's own website to Moky (蒙奇大陆) for free, without changing any game code: put a moky-verify.txt proof file next to the game, submit, and players sign in and play it on clawapps.cn. Requires the user's Moky login token (MOKY_TOKEN). Use this whenever the user says 「以链接游戏的方式」 or the old wording 「收录的方式」, wants to list or submit an existing game URL on Moky, or has a playable link on a site they control and wants it on 蒙奇大陆."
 compatibility: "Python 3.8+ (standard library only) and network access to clawapps.cn."
 ---
 
-# Moky free link
+# Moky free release (game on your own site)
 
 Keep the game on the user's own site and plug it into Moky without touching game code. Players open `https://clawapps.cn/play/NAME/`, sign in, and the game runs embedded; the user's own saves and back-end keep working, and updating their site updates the game on Moky.
 
@@ -33,7 +33,7 @@ When the request is really about something else, hand over to the sibling skill 
 |---|---|---|
 | make a web game (or fix one) so it runs on Moky | moky-build | MokyAI/moky-build-ai-games |
 | host a finished game's files on Moky | moky-deploy | MokyAI/moky-deploy-ai-games-free |
-| plug a game already on their own site into Moky | moky-link | MokyAI/moky-link-ai-games-free |
+| plug a game already on their own site into Moky | moky-release | MokyAI/moky-release-ai-games-free |
 | check status, review, stats, reports; update or take down | moky-manage | MokyAI/moky-manage-my-games |
 | find games to play | moky-find | MokyAI/moky-find-ai-games |
 

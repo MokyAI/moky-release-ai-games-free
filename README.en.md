@@ -1,4 +1,4 @@
-# moky-link-ai-games-free · link your AI game for free
+# moky-release-ai-games-free · release your self-hosted AI game for free
 
 **English** | [中文](README.md)
 
@@ -48,7 +48,7 @@ python3 scripts/moky.py status                                             # sta
 |---|---|
 | [moky-build-ai-games](https://github.com/MokyAI/moky-build-ai-games) | Build: requirements, starter template, pre-flight check |
 | [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | Publish: free cloud deploy |
-| [moky-link-ai-games-free](https://github.com/MokyAI/moky-link-ai-games-free) | Publish: link a game on your own site, free |
+| [moky-release-ai-games-free](https://github.com/MokyAI/moky-release-ai-games-free) | Publish: link a game on your own site, free |
 | [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | Grow: status, review, reports, updates, take-down |
 | [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | Find AI games |
 | [moky-skills](https://github.com/MokyAI/moky-skills) | Every skill in one place |
