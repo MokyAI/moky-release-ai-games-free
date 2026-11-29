@@ -3,10 +3,10 @@
 
 获取：curl -fsSLO https://raw.githubusercontent.com/MokyAI/moky-cli/main/moky.py
 
-查找游戏（不用登录）：
+查找游戏：
   python3 moky.py find [关键词] [--cat 分类] [--sort plays|new] [--limit 20] [--region cn|intl] [--json]
 
-账号相关（先设置令牌：export MOKY_TOKEN="$(python3 moky.py token)"；目前只支持国内站 moky.com.cn 的账号）：
+所有命令都要先登录（设置令牌：export MOKY_TOKEN="$(python3 moky.py token)"；目前用国内站 moky.com.cn 的账号）：
 
   python3 moky.py token                     用手机号 + 密码换令牌（会提示输入，令牌只打印到标准输出）
   python3 moky.py status                    列出我的游戏、状态、玩家数和审核状态
@@ -225,7 +225,8 @@ def get_json(url):
 
 
 def cmd_find(a):
-    """查平台上的游戏（公开，不用登录）。国内：蒙奇大陆 moky.com.cn；海外：moky.ai"""
+    """查平台上的游戏。要登录：先核验令牌有效。国内：蒙奇大陆 moky.com.cn；海外：moky.ai"""
+    need_ok(*call("/games/mine"), "核验登录")   # 11-29 运营者：全部技能都要登录令牌
     out = []
     if a.region == "cn":
         for g in get_json(BASE + "/catalog?ext=1").get("games", []):
