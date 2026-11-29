@@ -4,11 +4,12 @@
 获取：curl -fsSLO https://raw.githubusercontent.com/MokyAI/moky-cli/main/moky.py
 
 查找游戏：
-  python3 moky.py find [关键词] [--cat 分类] [--sort plays|new] [--limit 20] [--region cn|intl] [--json]
+  python3 moky.py find [关键词] [--cat 分类[,分类…]] [--sort plays|new|none] [--limit 20] [--region cn|intl] [--lang zh|en] [--json]
 
 所有命令都要先登录（设置令牌：export MOKY_TOKEN="$(python3 moky.py token)"；目前用国内站 moky.com.cn 的账号）：
 
   python3 moky.py token                     用手机号 + 密码换令牌（会提示输入，令牌只打印到标准输出）
+  python3 moky.py whoami                    核对令牌是否有效（不做任何改动）
   python3 moky.py status                    列出我的游戏、状态、玩家数和审核状态
   python3 moky.py stats <网址名> [--days 30] 每天的新玩家和进入次数
   python3 moky.py report [网址名] [--days 7] [--md]   运营报告：本期 vs 上期的新玩家、进入次数、审核进度、建议
@@ -76,7 +77,7 @@ def need_ok(status, j, what):
     if status == 200 and (j.get("ok") or "games" in j):
         return j
     reason = f"（{j['reason']}）" if j.get("reason") else ""
-    die(f"{what}失败：{j.get('error', 'unknown')}{reason}　HTTP {status}。错误码的意思见对应 skill 仓库 docs/ 里的「出错时怎么办」。", 2)
+    die(f"{what}失败：{j.get('error', 'unknown')}{reason}　HTTP {status}。错误码的意思和处理办法见技能仓库里的 references/errors.md。", 2)
 
 
 def upload_cover(path):
@@ -177,7 +178,7 @@ def preflight(root, quiet=False):
         return [f"{root} 不是目录"], []
     if not os.path.isfile(os.path.join(root, "index.html")):
         errors.append("根目录没有 index.html：请指向构建产物目录（通常是 dist/），不要指向源码目录或它的上一级")
-    n, total, abs_hits, ext_hits, store_hits, open_hits = 0, 0, [], set(), [], []
+    n, total, abs_hits, ext_hits, store_hits, open_hits, sandbox_hits = 0, 0, [], set(), [], [], []
     for d, dirs, files in os.walk(root):
         dirs[:] = [x for x in dirs if x not in (".git", "node_modules")]
         for fn in files:
@@ -210,12 +211,19 @@ def preflight(root, quiet=False):
                     store_hits.append(f"{rel}: {api}")
             if re.search(r"\bwindow\.open\s*\(", t):
                 open_hits.append(rel)
+            for pat, what in ((r"\b(?:window\.)?(?:alert|confirm|prompt)\s*\(", "alert / confirm / prompt"), (r"getUserMedia|navigator\.geolocation", "摄像头 ／ 麦克风 ／ 定位")):
+                if low.endswith((".js", ".mjs", ".html", ".htm")) and re.search(pat, t):
+                    sandbox_hits.append(f"{rel}: {what}")
     if n > PF_LIMIT_FILES:
         errors.append(f"文件太多：{n} 个，上限 {PF_LIMIT_FILES}")
     if total > PF_LIMIT_BYTES:
         errors.append(f"太大：解开后 {total / 1048576:.0f} MB，上限 400 MB（zip 上限 100 MB）")
-    elif total > 100 * 1024 * 1024:
-        warnings.append(f"解开后 {total / 1048576:.0f} MB，压缩后可能超过 100 MB 上限：压缩贴图和音频")
+    elif total > 60 * 1024 * 1024 and not errors:
+        zsz = len(make_zip(root, quiet=True)) if os.path.isfile(os.path.join(root, "index.html")) else 0
+        if zsz > 100 * 1024 * 1024:
+            errors.append(f"压缩后 {zsz / 1048576:.0f} MB，超过 zip 100 MB 上限：压缩贴图和音频，去掉不用的资源")
+        elif zsz > 80 * 1024 * 1024:
+            warnings.append(f"压缩后 {zsz / 1048576:.0f} MB，接近 100 MB 上限；大包上线要五分钟左右")
     if abs_hits:
         more = f"\n      …共 {len(abs_hits)} 处" if len(abs_hits) > 8 else ""
         errors.append("用了以 / 开头的绝对路径（部署在子路径下会加载不到），改成相对路径（Vite 设 base: './'）：\n      " + "\n      ".join(abs_hits[:8]) + more)
@@ -225,6 +233,8 @@ def preflight(root, quiet=False):
         warnings.append("用到了本地存储（隔离环境里 localStorage / sessionStorage / IndexedDB / cookie 不可用，直接访问会抛错）——每处都包上 try / catch，存档放内存：\n      " + "\n      ".join(store_hits[:8]))
     if open_hits:
         warnings.append("用到了 window.open（隔离环境里不能开新窗口）：" + "、".join(open_hits[:5]))
+    if sandbox_hits:
+        warnings.append("用到了隔离环境里不能用的功能（alert / confirm / prompt 弹窗不会出现；摄像头、麦克风、定位拿不到）——换成游戏里自己画的界面：\n      " + "\n      ".join(sandbox_hits[:8]))
     if not quiet:
         print(f"检查 {root}：{n} 个文件，{total / 1048576:.1f} MB")
         for e in errors:
@@ -244,7 +254,7 @@ def cmd_preflight(a):
         sys.exit(2)
 
 
-def make_zip(root):
+def make_zip(root, quiet=False):
     if not os.path.isfile(os.path.join(root, "index.html")):
         die(f"{root} 里没有 index.html。请指向构建产物目录（通常是 dist/）。")
     buf, n = io.BytesIO(), 0
@@ -258,6 +268,8 @@ def make_zip(root):
                 z.write(p, os.path.relpath(p, root).replace(os.sep, "/"))
                 n += 1
     data = buf.getvalue()
+    if quiet:
+        return data
     if len(data) > 100 * 1024 * 1024:
         die(f"打包后 {len(data) / 1048576:.1f} MB，超过 100 MB 上限。")
     print(f"已打包 {n} 个文件，{len(data) / 1048576:.2f} MB", file=sys.stderr)
@@ -335,8 +347,8 @@ def cmd_find(a):
     q = (a.query or "").lower()
     if q:
         out = [g for g in out if q in (g["title"] + " " + g["intro"] + " " + g["cat"] + " " + g["id"]).lower()]
-    if a.cat:
-        out = [g for g in out if a.cat.lower() in g["cat"].lower()]
+    for c in [x.strip().lower() for x in (a.cat or "").replace("，", ",").split(",") if x.strip()]:   # 多个分类用逗号分开 = 同时满足（例：射击,多人联机）
+        out = [g for g in out if c in g["cat"].lower()]
     if a.sort == "plays":
         out.sort(key=lambda g: -(g["plays"] or 0))
     elif a.sort == "new":
@@ -345,10 +357,11 @@ def cmd_find(a):
     if a.json:
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return
+    en = a.lang.lower().startswith("en")
     if not out:
-        print("没有找到。换个关键词或分类试试。")
+        print("Nothing found. Try another keyword or category." if en else "没有找到。换个关键词或分类试试。")
     for g in out:
-        print(f"{g['title']}\t{g['cat']}\t{g['plays']} 次\t{g['url']}\n    {g['intro']}")
+        print(f"{g['title']}\t{g['cat']}\t{g['plays']} {'plays' if en else '次'}\t{g['url']}\n    {g['intro']}")
 
 
 def _period(days_list, days):
@@ -414,6 +427,11 @@ def cmd_report(a):
         print("建议：" + t)
 
 
+def cmd_whoami(a):
+    j = need_ok(*call("/games/mine"), "核验登录")
+    print(f"已登录：令牌有效，名下 {len(j.get('games', []))} 款游戏。")
+
+
 def cmd_remove(a):
     if not a.yes:
         die("撤下后游戏的统一地址会失效。确认请加 --yes。")
@@ -441,6 +459,7 @@ def main():
     p = sub.add_parser("stats"); p.add_argument("name"); p.add_argument("--days", type=int, default=30); p.set_defaults(f=cmd_stats)
     p = sub.add_parser("report"); p.add_argument("name", nargs="?"); p.add_argument("--days", type=int, default=7); p.add_argument("--md", action="store_true"); p.set_defaults(f=cmd_report)
     p = sub.add_parser("preflight"); p.add_argument("dir"); p.set_defaults(f=cmd_preflight)
+    sub.add_parser("whoami").set_defaults(f=cmd_whoami)
     p = sub.add_parser("find"); p.add_argument("query", nargs="?"); p.add_argument("--cat"); p.add_argument("--sort", choices=["plays", "new", "none"], default="plays")
     p.add_argument("--limit", type=int, default=20); p.add_argument("--region", choices=["cn", "intl"], default="cn"); p.add_argument("--lang", default="zh"); p.add_argument("--json", action="store_true")
     p.set_defaults(f=cmd_find)
