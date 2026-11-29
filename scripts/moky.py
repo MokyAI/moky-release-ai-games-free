@@ -351,6 +351,11 @@ def cmd_find(a):
                 continue
             out.append({"id": g["slug"], "title": g["title"], "intro": g.get("intro", ""), "cat": g.get("cat", ""), "plays": g.get("players", 0),
                         "new": bool(g.get("new")), "url": g["url"]})
+        if a.query:   # 11-29：带关键词时也搜已上架、还没进新品推荐的作品（它们不会出现在不带关键词的列表里）
+            seen = {g["url"] for g in out}
+            for g in get_json(BASE + "/games/search?q=" + urllib.parse.quote(a.query)).get("games", []):
+                if g.get("url") and g["url"] not in seen and not g.get("featured"):
+                    out.append({"id": g["name"], "title": g["title"], "intro": g.get("intro", ""), "cat": (g.get("cat") or "") + " 新上架", "plays": g.get("players", 0), "new": True, "url": g["url"]})
     else:
         lk = "zh" if a.lang.startswith("zh") else "en"
         tx = lambda v: (v.get(lk) or v.get("en") or v.get("zh") or "") if isinstance(v, dict) else (v or "")
