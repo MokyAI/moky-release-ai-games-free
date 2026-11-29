@@ -109,8 +109,8 @@ def cmd_status(a):
     for g in j["games"]:
         kind = "链接收录" if g.get("kind") == "frame" else "云部署"
         rv = g.get("review")
-        vis = ("已公开（首页展示）" if g.get("public") else "审核中（通过后国内外同步公开）" if rv == "pending" else
-               f"未通过审核：{g.get('review_note') or ''}" if rv == "rejected" else f"私有，{g.get('players', 0)}/{g.get('public_min', 20)} 位玩家后提交审核")
+        vis = ("已进入新品推荐" if g.get("public") else "新品推荐审核中" if rv == "pending" else
+               f"新品推荐未通过：{g.get('review_note') or ''}" if rv == "rejected" else f"已上架，{g.get('players', 0)}/{g.get('public_min', 20)} 位玩家后进入新品推荐")
         err = f"　错误：{g['error']}" if g.get("error") else ""
         print(f"{g['name']}\t{g['title']}\t{kind}\t{g['status']}\t{vis}\t{_day(g.get('created'))}\t{g.get('url') or ''}{err}")
 
@@ -174,7 +174,7 @@ def cmd_submit(a):
     if a.cover:
         body["cover"] = upload_cover(a.cover)
     j = need_ok(*call("/sites/submit", body), "提交")
-    print(f"已收录：{j['name']}　{j['url']}\n现在是私有状态；有 {j.get('public_min', 20)} 位玩家玩过之后进入审核，审核通过后公开。")
+    print(f"已上架：{j['name']}　{j['url']}\n把链接发给朋友、发到群里，玩家登录蒙奇大陆就能玩；有 {j.get('public_min', 20)} 位玩家玩过之后（你自己不算），经审核进入首页「新品推荐」，国内外两个站同时推荐。")
 
 
 PF_TEXT = (".html", ".htm", ".js", ".mjs", ".css", ".json")
@@ -310,7 +310,7 @@ def cmd_deploy(a):
         g = next((x for x in games if x["name"] == a.name), None)
         if g and g["status"] not in ("queued", "uploading"):
             if g["status"] == "live" and not g.get("error"):
-                print(f"部署成功：{g['url']}\n现在是私有状态：玩家登录后才能玩；有 {g.get('public_min', 20)} 位玩家玩过之后进入审核，审核通过后公开。")
+                print(f"部署成功，已上架：{g['url']}\n把链接发给朋友、发到群里，玩家登录蒙奇大陆就能玩；有 {g.get('public_min', 20)} 位玩家玩过之后（你自己不算），经审核进入首页「新品推荐」，国内外两个站同时推荐。")
                 return
             die(("更新失败，线上仍是上一版：" if g["status"] == "live" else "部署失败：") + str(g.get("error")), 2)
     die("等了 10 分钟还在排队。请稍后用 status 查看，不要重复提交。", 3)
@@ -415,16 +415,16 @@ def cmd_report(a):
         upd = time.strftime("%m-%d %H:%M", time.gmtime((g.get("updated") or 0) + 28800)) if g.get("updated") else ""
         pub = _day(g.get("created"))
         rv = g.get("review")
-        state = ("已公开" if g.get("public") else "审核中" if rv == "pending" else f"未通过：{g.get('review_note') or ''}" if rv == "rejected"
-                 else f"私有 {g.get('players', 0)}/{g.get('public_min', 20)}")
+        state = ("已进入新品推荐" if g.get("public") else "新品推荐审核中" if rv == "pending" else f"新品推荐未通过：{g.get('review_note') or ''}" if rv == "rejected"
+                 else f"已上架 {g.get('players', 0)}/{g.get('public_min', 20)}")
         rows.append((g["name"], g["title"], ZH.get(g["status"], g["status"]), state, j["players"], cn, _delta(cn, pn), co, _delta(co, po), upd, pub))
         if g["status"] != "live":
             tips.append(f"{g['title']}：状态是 {g['status']}" + (f"（{g['error']}）" if g.get("error") else "") + "，先修好再推广")
         elif rv == "rejected":
-            tips.append(f"{g['title']}：审核没通过（{g.get('review_note') or '看创作中心'}），改好后用同一个网址名重新部署")
+            tips.append(f"{g['title']}：新品推荐审核没通过（{g.get('review_note') or '看创作中心'}），改好后用同一个网址名重新发布，再次进入审核")
         elif not g.get("public") and rv != "pending":
             left = max(0, g.get("public_min", 20) - g.get("players", 0))
-            tips.append(f"{g['title']}：还差 {left} 位玩家进入审核——把链接 {g.get('url') or ''} 发到群里、社交平台")
+            tips.append(f"{g['title']}：再有 {left} 位玩家就能进入首页「新品推荐」——把链接 {g.get('url') or ''} 发到群里、社交平台")
         elif co == 0:
             tips.append(f"{g['title']}：最近 {days} 天没人进入——换封面 ／ 简介，或在社交平台发一段玩法视频")
         elif pn and cn < pn:

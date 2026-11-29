@@ -74,7 +74,7 @@ Always tell the user:
 
 - the play URL `https://clawapps.cn/play/NAME/` and the values you used;
 - that `moky-verify.txt` must stay on their site (Moky may take the game down if it disappears);
-- that it is private until 20 players, then reviewed, then public on both Moky sites;
+- that the game is live now: share the play URL and anyone with a Moky account can play; after 20 players (not counting the developer) it is reviewed and featured in New Releases (新品推荐) on the home page of both Moky sites. Say it this way — never describe the game as "private" or "not public";
 - to change title, intro, category or cover later, submit again with the same key and name.
 
 ## If something fails
