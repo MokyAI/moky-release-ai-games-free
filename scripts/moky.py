@@ -116,7 +116,7 @@ def upload_cover(path):
     with open(path, "rb") as f:
         data = f.read()
     j = need_ok(*call("/games/cover", data, MIME[ext]), "上传封面")
-    print(f"封面已上传：{j['w']}×{j['h']}（{'横版' if j.get('orient') == 'landscape' else '竖版'}）", file=sys.stderr)
+    print(T(f"封面已上传：{j['w']}×{j['h']}（{'横版' if j.get('orient') == 'landscape' else '竖版'}）", f"Cover uploaded: {j['w']}×{j['h']} ({j.get('orient') or 'portrait'})"), file=sys.stderr)
     return j["cover"]
 
 
@@ -511,7 +511,7 @@ def cmd_report(a):
 
 def cmd_whoami(a):
     j = need_ok(*call("/games/mine"), "核验登录")
-    print(f"已登录：令牌有效，名下 {len(j.get('games', []))} 款游戏。")
+    print(T(f"已登录：令牌有效，名下 {len(j.get('games', []))} 款游戏。", f"Signed in: token is valid, {len(j.get('games', []))} game(s) on this account. Region: {REGION}."))
 
 
 def cmd_remove(a):
