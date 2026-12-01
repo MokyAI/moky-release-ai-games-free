@@ -2,7 +2,7 @@
 
 **English** | [中文](README.md)
 
-Already host your game on your own site? Plug it into Moky (https://moky.com.cn) **for free without changing any game code**: drop a small proof file next to the game, submit, and players sign in and play at `https://clawapps.cn/play/<name>/`. Update your site and Moky updates with it; your saves and back-end keep working.
+Already host your game on your own site? Plug it into Moky **for free without changing any game code**: drop a small proof file next to the game, submit, and players sign in and play it on Moky — at `https://api.moky.ai/app/v1/web/ext/play?g=<name>` with a moky.ai account (international), or `https://clawapps.cn/play/<name>/` with a moky.com.cn account (China). Update your site and Moky updates with it; your saves and back-end keep working.
 
 > **For AI coding agents:** use this when the user says 「以链接游戏的方式」 (old wording 「收录的方式」). If they only have game files and no site, use [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free/blob/main/README.en.md). Every API call and error code: [`docs/integrate.md`](docs/integrate.md) (Chinese).
 
@@ -10,20 +10,23 @@ Already host your game on your own site? Plug it into Moky (https://moky.com.cn)
 
 - A public `http(s)://` domain URL (no IP or localhost, default ports only) that opens without sign-in.
 - Your own site — you can add a file to the game's directory and republish.
-- The site allows framing: no `X-Frame-Options`, or CSP `frame-ancestors` allows `https://clawapps.cn`. If you can't change that, use free cloud deploy.
+- The site allows framing: no `X-Frame-Options`, or CSP `frame-ancestors` allows `https://api.moky.ai` (international) / `https://clawapps.cn` (China). If you can't change that, use free cloud deploy.
 
 ## Account and token (every skill requires sign-in)
 
-1. The user registers at https://moky.com.cn with a phone number and sets a password.
-2. The user runs this themselves to get a token (valid 7 days) and gives only the token to the AI agent — never the password:
+**International (moky.ai):** the user signs in at https://moky.ai/token.html, creates a personal token (`mkt_…`, valid 30 days) and gives only the token to the AI agent:
+
+```bash
+export MOKY_TOKEN=mkt_...        # the CLI switches to the international region automatically
+```
+
+**China (moky.com.cn):** the user registers at https://moky.com.cn with a phone number, then runs this themselves (token valid 7 days) — never share the password:
 
 ```bash
 export MOKY_TOKEN="$(python3 scripts/moky.py token)"
 ```
 
-Keep the token in the `MOKY_TOKEN` environment variable only — never in files, commits or logs.
-
-> Account skills currently work with Moky China (moky.com.cn) accounts. `--region intl` for moky.ai accounts will be added once its token API is live.
+Keep the token in the `MOKY_TOKEN` environment variable only — never in files, commits or logs. To force a region, set `MOKY_REGION=intl` or `MOKY_REGION=cn`.
 
 ## Steps
 
@@ -32,9 +35,11 @@ python3 scripts/moky.py key https://games.example.com/star-catch/          # get
 echo 'mk0123456789abcdef' > moky-verify.txt                                # put it in the game directory, republish
 python3 scripts/moky.py check https://games.example.com/star-catch/ mk0123456789abcdef
 python3 scripts/moky.py submit --key mk0123456789abcdef --name star-catch --title "Star Catch" \
-    --intro 'Catch the falling stars, dodge the meteors.' --cat 休闲 --cover cover.png
+    --intro 'Catch the falling stars, dodge the meteors.' --cat casual --cover cover.png
 python3 scripts/moky.py status                                             # status should be live
 ```
+
+Categories — international: `action shooter runner cozy casual strategy puzzle racing`; China: `动作 射击 跑酷 治愈 休闲 策略 解谜 竞速`. The cover is a PNG/JPG/WebP, at least 480 px on the short side.
 
 ## Rules
 

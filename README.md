@@ -23,7 +23,7 @@ export MOKY_TOKEN="$(python3 scripts/moky.py token)"
 
 令牌只放在环境变量 `MOKY_TOKEN` 里，不要写进任何文件、不要提交到代码仓库、不要打印到日志。
 
-> 目前账号相关的技能支持蒙奇大陆国内站（moky.com.cn）的账号；海外站（moky.ai）的令牌接口上线后会加上 `--region intl`。
+> 海外站（moky.ai）账号：在 https://moky.ai/token.html 登录后生成个人令牌（`mkt_` 开头，30 天有效），`export MOKY_TOKEN=mkt_…` 后命令行自动走海外区域（也可以设 `MOKY_REGION=intl`）。海外分类用英文：action shooter runner cozy casual strategy puzzle racing；网站要允许 `https://api.moky.ai` 嵌入；游戏地址是 `https://api.moky.ai/app/v1/web/ext/play?g=<网址名>`。
 
 ## 步骤
 

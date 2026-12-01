@@ -6,7 +6,8 @@
 查找游戏：
   python3 moky.py find [关键词] [--cat 分类[,分类…]] [--sort plays|new|none] [--limit 20] [--region cn|intl] [--lang zh|en] [--json]
 
-所有命令都要先登录（设置令牌：export MOKY_TOKEN="$(python3 moky.py token)"；目前用国内站 moky.com.cn 的账号）：
+所有命令都要先登录（设置令牌：export MOKY_TOKEN="$(python3 moky.py token)"；目前用国内站 moky.com.cn 的账号）。
+创作引擎（studio 命令）用 moky.ai 的个人令牌：在 https://moky.ai/token.html 登录后生成，export MOKY_TOKEN=mkt_…
 
   python3 moky.py token                     用手机号 + 密码换令牌（会提示输入，令牌只打印到标准输出）
   python3 moky.py whoami                    核对令牌是否有效（不做任何改动）
@@ -30,11 +31,32 @@
   python3 moky.py remove <平台上的名字>     从平台撤下一款游戏（需要加 --yes 确认）
 
 令牌只从环境变量 MOKY_TOKEN 读取；本工具不会把令牌或密码写进任何文件。
+
+海外 moky.ai / Overseas (moky.ai):
+  Create a personal token at https://moky.ai/token.html (30 days), then export MOKY_TOKEN=mkt_…
+  The CLI switches to the overseas region automatically for mkt_ tokens (or set MOKY_REGION=intl).
+  key / check / submit / status / whoami / cover / deploy / remove / stats work there; categories:
+  action, shooter, runner, cozy, casual, strategy, puzzle, racing. Linked games play at
+  https://api.moky.ai/app/v1/web/ext/play?g=<name>; allow framing by https://api.moky.ai.
 """
 import argparse, getpass, io, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 BASE = os.environ.get("MOKY_API", "https://clawapps.cn/api")
 CATS = ["动作", "射击", "跑酷", "治愈", "休闲", "策略", "解谜", "竞速"]
+# 12-02 海外区域（moky.ai）：令牌是 moky.ai 个人令牌（mkt_ 开头）就走海外，也可以用 MOKY_REGION=intl|cn 指定。
+# Overseas region (moky.ai): used automatically when MOKY_TOKEN is a moky.ai personal token (mkt_…), or set MOKY_REGION=intl.
+REGION = (os.environ.get("MOKY_REGION", "").strip().lower() or ("intl" if os.environ.get("MOKY_TOKEN", "").strip().startswith("mkt_") else "cn"))
+INTL = REGION == "intl"
+INTL_CREATOR = os.environ.get("MOKY_API_INTL", "https://api.moky.ai/app/v1/web/creator")
+INTL_MAP = {"/games/mine": "/mine", "/games/cover": "/cover", "/games/upload": "/upload", "/games/remove": "/remove", "/games/price": "/price", "/games/stats": "/stats", "/sites/key": "/sites/key", "/sites/submit": "/sites/submit"}
+if INTL:
+    CATS = ["action", "shooter", "runner", "cozy", "casual", "strategy", "puzzle", "racing"]
+FRAME_ORIGIN = "https://api.moky.ai" if INTL else "https://clawapps.cn"
+
+
+def T(zh, en):
+    """海外区域输出英文 / English output for the overseas region"""
+    return en if INTL else zh
 MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 
@@ -46,13 +68,18 @@ def die(msg, code=1):
 def token():
     t = os.environ.get("MOKY_TOKEN", "").strip()
     if not t:
-        die('没有令牌。先运行：export MOKY_TOKEN="$(python3 moky.py token)"')
+        die(T('没有令牌。先运行：export MOKY_TOKEN="$(python3 moky.py token)"', "No token. Create a personal token at https://moky.ai/token.html, then: export MOKY_TOKEN=mkt_…"))
     return t
 
 
 def call(path, data=None, ctype="application/json", auth=True, query=None, timeout=600):
     """→ (HTTP 状态, 解析后的 JSON)。data 是 dict 时按 JSON 发，是 bytes 时原样发。"""
-    url = BASE + path + ("?" + urllib.parse.urlencode(query) if query else "")
+    if INTL:
+        if path not in INTL_MAP:
+            die(f"This command isn't available for the overseas region yet ({path}).")
+        url = INTL_CREATOR + INTL_MAP[path] + ("?" + urllib.parse.urlencode(query) if query else "")
+    else:
+        url = BASE + path + ("?" + urllib.parse.urlencode(query) if query else "")
     headers = {"User-Agent": "moky-cli/1"}
     if auth:
         headers["Authorization"] = "Bearer " + token()
@@ -67,7 +94,7 @@ def call(path, data=None, ctype="application/json", auth=True, query=None, timeo
     except urllib.error.HTTPError as e:
         status, raw = e.code, e.read()
     except urllib.error.URLError as e:
-        die(f"连不上 {BASE}：{e.reason}")
+        die(T(f"连不上 {BASE}：{e.reason}", f"Can't reach {url.split('?')[0]}: {e.reason}"))
     try:
         return status, json.loads(raw)
     except ValueError:
@@ -78,7 +105,8 @@ def need_ok(status, j, what):
     if status == 200 and (j.get("ok") or "games" in j):
         return j
     reason = f"（{j['reason']}）" if j.get("reason") else ""
-    die(f"{what}失败：{j.get('error', 'unknown')}{reason}　HTTP {status}。错误码的意思和处理办法见技能仓库里的 references/errors.md。", 2)
+    die(T(f"{what}失败：{j.get('error', 'unknown')}{reason}　HTTP {status}。错误码的意思和处理办法见技能仓库里的 references/errors.md。",
+          f"Failed: {j.get('error', 'unknown')}{(' (' + j['reason'] + ')') if j.get('reason') else ''}, HTTP {status}. See references/errors.md in the skill repo for what each error means."), 2)
 
 
 def upload_cover(path):
@@ -103,11 +131,16 @@ def cmd_token(a):
 def cmd_status(a):
     j = need_ok(*call("/games/mine"), "查询")
     if not j["games"]:
-        print("还没有游戏。")
+        print(T("还没有游戏。", "No games yet."))
     else:
-        print("网址名\t名称\t方式\t状态\t推荐进度\t收费\t发布于（北京时间）\t地址")
+        print(T("网址名\t名称\t方式\t状态\t推荐进度\t收费\t发布于（北京时间）\t地址", "name\ttitle\ttype\tstatus\tnew-releases progress\tprice\tpublished\turl"))
     for g in j["games"]:
-        kind = "链接收录" if g.get("kind") == "frame" else "云部署"
+        kind = T("链接收录", "linked") if g.get("kind") == "frame" else T("云部署", "cloud deploy")
+        if INTL:
+            rv = g.get("review")
+            vis = "in New Releases" if g.get("public") else "under review" if rv == "pending" else f"not accepted: {g.get('review_note') or ''}" if rv == "rejected" else f"live, {g.get('players', 0)}/{g.get('public_min', 20)} players before review"
+            print(f"{g['name']}\t{g['title']}\t{kind}\t{g['status']}\t{vis}\t-\t{_day(g.get('created') or g.get('updated'))}\t{g.get('url') or ''}" + (f"  error: {g['error']}" if g.get("error") else ""))
+            continue
         rv = g.get("review")
         vis = ("已进入新品推荐" if g.get("public") else "新品推荐审核中" if rv == "pending" else
                f"新品推荐未通过：{g.get('review_note') or ''}" if rv == "rejected" else f"已上架，{g.get('players', 0)}/{g.get('public_min', 20)} 位玩家后进入新品推荐")
@@ -138,7 +171,8 @@ def cmd_cover(a):
 def cmd_key(a):
     j = need_ok(*call("/sites/key", {"url": a.url}), "领取接入密钥")
     proof = j.get("proof_url") or urllib.parse.urljoin(j["url"], "moky-verify.txt")
-    print(f"接入密钥：{j['key']}\n登记的地址：{j['url']}\n\n把密钥写进一个名为 moky-verify.txt 的文本文件，放到游戏入口页所在的目录并发布，使它能通过这个地址访问：\n  {proof}\n\n然后运行 check 自检，再用 submit 提交。")
+    print(T(f"接入密钥：{j['key']}\n登记的地址：{j['url']}\n\n把密钥写进一个名为 moky-verify.txt 的文本文件，放到游戏入口页所在的目录并发布，使它能通过这个地址访问：\n  {proof}\n\n然后运行 check 自检，再用 submit 提交。",
+            f"Key: {j['key']}\nRegistered URL: {j['url']}\n\nPut the key in a text file named moky-verify.txt next to your game's entry page and publish it, so it is reachable at:\n  {proof}\n\nThen run check, then submit."))
 
 
 def cmd_check(a):
@@ -146,29 +180,31 @@ def cmd_check(a):
     try:
         text = urllib.request.urlopen(urllib.request.Request(proof, headers={"User-Agent": "moky-cli/1"}), timeout=15).read(4096).decode("utf-8", "replace")
     except (urllib.error.URLError, ValueError) as e:
-        die(f"没通过：归属文件打不开 {proof}：{e}", 2)
+        die(T(f"没通过：归属文件打不开 {proof}：{e}", f"Not passed: can't open the proof file {proof}: {e}"), 2)
     if a.key not in text.split():
-        die(f"没通过：{proof} 里的内容不是这把密钥。", 2)
+        die(T(f"没通过：{proof} 里的内容不是这把密钥。", f"Not passed: {proof} doesn't contain this key."), 2)
     try:
         h = urllib.request.urlopen(urllib.request.Request(a.url, headers={"User-Agent": "moky-cli/1"}), timeout=15).headers
     except (urllib.error.URLError, ValueError) as e:
-        die(f"打不开 {a.url}：{e}", 2)
+        die(T(f"打不开 {a.url}：{e}", f"Can't open {a.url}: {e}"), 2)
     xfo = (h.get("X-Frame-Options") or "").strip().lower()
     m = re.search(r"frame-ancestors([^;]*)", h.get("Content-Security-Policy") or "", flags=re.I)
     if xfo in ("deny", "sameorigin") or xfo.startswith("allow-from"):
-        die(f"没通过：网站用 X-Frame-Options: {xfo} 禁止被嵌入。去掉这个响应头；改不了就改用免费云部署（deploy）。", 2)
-    if m and not any(x in ("*", "https:", "https://clawapps.cn") for x in m.group(1).lower().split()):
-        die(f"没通过：网站的 frame-ancestors 没有放行 https://clawapps.cn（现在是：{m.group(1).strip()}）。加上它；改不了就改用免费云部署（deploy）。", 2)
-    print("通过：归属文件正确，网站允许被嵌入，可以提交了。")
+        die(T(f"没通过：网站用 X-Frame-Options: {xfo} 禁止被嵌入。去掉这个响应头；改不了就改用免费云部署（deploy）。",
+              f"Not passed: the site sends X-Frame-Options: {xfo}, which blocks embedding. Remove that header, or use free cloud deploy (deploy) instead."), 2)
+    if m and not any(x in ("*", "https:", FRAME_ORIGIN) for x in m.group(1).lower().split()):
+        die(T(f"没通过：网站的 frame-ancestors 没有放行 {FRAME_ORIGIN}（现在是：{m.group(1).strip()}）。加上它；改不了就改用免费云部署（deploy）。",
+              f"Not passed: the site's CSP frame-ancestors doesn't allow {FRAME_ORIGIN} (now: {m.group(1).strip()}). Add it, or use free cloud deploy (deploy) instead."), 2)
+    print(T("通过：归属文件正确，网站允许被嵌入，可以提交了。", "Passed: the proof file is right and the site can be embedded. You can submit now."))
 
 
 def check_fields(a):
-    if not (1 <= len(a.title) <= 30):
-        die("名称要 1–30 个字")
-    if not (2 <= len(a.intro) <= 200):
-        die("介绍要 2–200 个字")
+    if not (1 <= len(a.title) <= (40 if INTL else 30)):
+        die(T("名称要 1–30 个字", "Title must be 1–40 characters"))
+    if not (2 <= len(a.intro) <= (300 if INTL else 200)):
+        die(T("介绍要 2–200 个字", "Intro must be 2–300 characters"))
     if a.cat not in CATS:
-        die("分类只能是：" + "、".join(CATS))
+        die(T("分类只能是：" + "、".join(CATS), "Category must be one of: " + ", ".join(CATS)))
 
 
 def cmd_submit(a):
@@ -180,7 +216,8 @@ def cmd_submit(a):
     if a.cover:
         body["cover"] = upload_cover(a.cover)
     j = need_ok(*call("/sites/submit", body), "提交")
-    print(f"已上架：{j['name']}　{j['url']}\n把链接发给朋友、发到群里，玩家登录蒙奇大陆就能玩；有 {j.get('public_min', 20)} 位玩家玩过之后（你自己不算），经审核进入首页「新品推荐」，国内外两个站同时推荐。")
+    print(T(f"已上架：{j['name']}　{j['url']}\n把链接发给朋友、发到群里，玩家登录蒙奇大陆就能玩；有 {j.get('public_min', 20)} 位玩家玩过之后（你自己不算），经审核进入首页「新品推荐」，国内外两个站同时推荐。",
+            f"Live: {j['name']}  {j['url']}\nShare the link — players sign in to Moky (free) and play. After {j.get('public_min', 20)} players (not counting you) it is reviewed for the New Releases shelf on both moky.ai and the China site."))
 
 
 PF_TEXT = (".html", ".htm", ".js", ".mjs", ".css", ".json")
@@ -484,6 +521,389 @@ def cmd_remove(a):
     print(f"{j['name']}：{j['status']}")
 
 
+
+# ———— 创作引擎（Moky Studio，海外 moky.ai）：图片 ／ 视频 ／ 小说 → 游戏（普通版）→ 验收 → 新品发布 ＋ 上架申请 ————
+# 用 moky.ai 的个人令牌（mkt_ 开头，在 https://moky.ai/token.html 登录后生成，30 天有效）。进度存在 .moky-studio.json（只有编号，没有令牌），断了用 studio resume 接着跑。
+STUDIO = os.environ.get("MOKY_STUDIO_API", "https://api.moky.ai/app/v1/studio")
+STUDIO_SITE = os.environ.get("MOKY_SITE", "https://moky.ai")
+S_IMG = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+S_VID = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".m4v": "video/mp4"}
+S_DOC = {".txt": "text/plain", ".md": "text/plain", ".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+S_IDEA = "根据参考素材做一款好玩、上手快的小游戏：核心玩法清楚，画面和氛围贴近素材。"
+
+
+def intl_token():
+    t = token()
+    if not t.startswith("mkt_"):
+        die("创作引擎用的是 moky.ai 的个人令牌（mkt_ 开头）。请在 https://moky.ai/token.html 登录后生成，然后 export MOKY_TOKEN=mkt_…")
+    return t
+
+
+def scall(path, body=None, method=None, form=None, timeout=120):
+    """→ (HTTP 状态, JSON)。网络 ／ 5xx 自动重试 3 次。"""
+    headers = {"User-Agent": "moky-cli/1", "Authorization": "Bearer " + intl_token()}
+    data = None
+    if form is not None:
+        bnd = "mokycli" + os.urandom(8).hex(); parts = []
+        for k, v in form.items():
+            if isinstance(v, tuple):
+                fn, ct, raw = v
+                parts.append(f'--{bnd}\r\ncontent-disposition: form-data; name="{k}"; filename="{fn}"\r\ncontent-type: {ct}\r\n\r\n'.encode() + raw + b"\r\n")
+            else:
+                parts.append(f'--{bnd}\r\ncontent-disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        data = b"".join(parts) + f"--{bnd}--\r\n".encode(); headers["Content-Type"] = "multipart/form-data; boundary=" + bnd
+    elif body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode(); headers["Content-Type"] = "application/json"
+    for n in range(4):
+        req = urllib.request.Request(STUDIO + path, data=data, headers=headers, method=method or ("POST" if data is not None else "GET"))
+        try:
+            r = urllib.request.urlopen(req, timeout=timeout)
+            status, raw = r.status, r.read()
+        except urllib.error.HTTPError as e:
+            status, raw = e.code, e.read()
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            if n < 3:
+                time.sleep(5 * (n + 1)); continue
+            die(f"连不上创作引擎：{getattr(e, 'reason', e)}")
+        if status >= 500 and n < 3:
+            time.sleep(5 * (n + 1)); continue
+        try:
+            return status, json.loads(raw or b"{}")
+        except ValueError:
+            return status, {"error": {"code": "bad_response"}}
+
+
+S_CUR = {}
+
+
+def sneed(status, j, what):
+    if status in (200, 201):
+        return j
+    e = j.get("error")
+    code, msg = (e.get("code"), e.get("message")) if isinstance(e, dict) else (e, "")
+    if S_CUR.get("path"):
+        S_CUR["S"]["last_error"] = f"{what}：{code}（HTTP {status}）"; s_save(S_CUR["path"], S_CUR["S"])
+    die(f"{what}失败：{code}{'（' + msg + '）' if msg else ''}　HTTP {status}。错误码的意思和处理办法见技能仓库里的 references/errors.md。", 2)
+
+
+def s_load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def s_save(path, S):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(S, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def s_log(*a):
+    print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
+
+
+def s_upload(path, kind, mime):
+    with open(path, "rb") as f:
+        raw = f.read()
+    j = sneed(*scall("/uploads", form={"kind": kind, "name": os.path.basename(path), "file": (os.path.basename(path), mime, raw)}, timeout=600), f"上传 {os.path.basename(path)}")
+    return j["id"]
+
+
+class StepFailed(Exception):
+    pass
+
+
+def s_fail(msg, code=2):
+    if S_CUR.get("path"):
+        S_CUR["S"]["last_error"] = msg; s_save(S_CUR["path"], S_CUR["S"])
+    die(msg, code)
+
+
+def s_poll(aid, what, limit_min):
+    t0, last, beat = time.time(), None, time.time()
+    while True:
+        st, j = scall("/analyze/" + aid)
+        if st == 200:
+            if j.get("status") != last:
+                last = j.get("status"); s_log(f"{what}：{last}")
+            elif time.time() - beat > 300:
+                beat = time.time(); s_log(f"{what}：{last}（这次已等 {int((time.time() - t0) // 60)} 分钟）")
+            if j.get("status") == "done":
+                return j.get("result") or {}
+            if j.get("status") == "failed":
+                raise StepFailed(f"{what}失败：{j.get('error') or 'unknown'}")
+        if time.time() - t0 > limit_min * 60:
+            s_fail(f"{what}超过 {limit_min} 分钟还没完成。稍后运行 studio resume 接着等（不会重复扣费）。", 3)
+        time.sleep(10)
+
+
+def _opt_ids(block):
+    out = []
+    for o in (block or {}).get("options") or []:
+        out.append(o.get("id") if isinstance(o, dict) else o)
+    return [x for x in out if isinstance(x, str) and x]
+
+
+def s_picks(R):
+    """照第 1 步的推荐选，并且每一项都必须是推荐单里真有的选项（和平台的校验一致；推荐值不在选项里就取第一个合法选项）"""
+    fit = R.get("fit") or {}
+    tpl_opts = _opt_ids(R.get("templates")); tpl_rec = (R.get("templates") or {}).get("rec") or []
+    dim = (R.get("dim") or {}).get("rec") or "3d"
+    dim = dim if dim in ("2d", "3d") else "3d"
+    ori = R.get("orientation") or next((x for x in (fit.get("tags") or []) if x in ("portrait", "landscape")), "")
+    tags = [x for x in (fit.get("tags") or []) if x not in ("2d", "3d", "portrait", "landscape")] + [dim] + ([ori] if ori else [])
+    sty_opts = _opt_ids(R.get("style")) + (["ref"] if ((R.get("ref") or {}).get("decision") in ("new", "pool")) else [])
+    sty = (R.get("style") or {}).get("rec") or ""
+    sty = sty if sty in sty_opts else (sty_opts[0] if sty_opts else "")
+    sc_opts = _opt_ids(R.get("scene")) + ["new"]
+    sc = (R.get("scene") or {}).get("rec") or ""
+    sc = sc if sc in sc_opts else sc_opts[0]
+    act_opts = _opt_ids(R.get("action"))
+    act = (R.get("action") or {}).get("rec") or ""
+    act = ",".join(x for x in str(act).split(",") if x in act_opts)
+    plays = [p.get("name") for p in (R.get("plays") or []) if isinstance(p, dict) and p.get("name")]
+    char_opts = (R.get("chars") or {}).get("options") or []
+    chars = [x for x in ((R.get("chars") or {}).get("rec") or []) if isinstance(x, str) and x in char_opts][:6]
+    base = R.get("base")
+    tpl = base if base in tpl_opts and (not tpl_rec or base in tpl_rec) else next((x for x in tpl_rec if x in tpl_opts), tpl_opts[0] if tpl_opts else (base or ""))
+    P = {"dim": dim, "style": sty, "scene": sc, "action": act, "play": plays[0] if plays else "", "chars": chars, "template": tpl}
+    return P, ori, tags
+
+
+def s_first_style(tpl):
+    try:
+        cat = get_json(STUDIO_SITE + "/studio/catalog.json")
+    except SystemExit:
+        cat = {}
+    for t in (cat.get("templates") or []):
+        if t.get("tpl") == tpl:
+            return ((t.get("styles") or [{}])[0] or {}).get("id") or "orig"
+    return "orig"
+
+
+def s_latest_version(g):
+    vs = [v for v in (g.get("versions") or []) if not str((v or {}).get("src") or "").startswith("tpl:")]
+    return vs[0] if vs else None
+
+
+def cmd_studio_me(a):
+    j = sneed(*scall("/me"), "查询创作引擎账号")
+    print(f"积分余额：{j.get('credits')}　游戏：{j.get('games')} / {j.get('games_max')}")
+
+
+def s_spent(S):
+    """这一单自己的扣费：素材分析 ＋ 每一版设计稿 ＋ 每一版试玩（只算这一单的编号，同账号同时跑的别的单不算进来）"""
+    total = 0.0
+    for aid in dict.fromkeys([x for x in ([S.get("remix")] + list(S.get("analyses") or []) + [S.get("design")]) if x]):
+        st, j = scall("/analyze/" + aid)
+        if st == 200 and isinstance(j.get("credits"), (int, float)):
+            total += j["credits"]
+    if S.get("game"):
+        st, g = scall("/games/" + S["game"])
+        if st == 200:
+            total += sum(v.get("credits") or 0 for v in (g.get("versions") or []) if isinstance(v.get("credits"), (int, float)) and not str(v.get("src") or "").startswith("tpl:"))
+    st, me = scall("/me")
+    return round(total, 1), (me.get("credits") if st == 200 else None)
+
+
+def s_guard(S, path, what, est):
+    """要再花钱（自动重做 ／ 失败重试）之前：超过这一单的预算就停下来交给用户"""
+    spent, left = s_spent(S)
+    budget = S.get("budget") or 2500
+    if spent is not None and spent + est > budget:
+        s_fail(f"{what}还要再花大约 {est} 积分，这一单已用 {spent}，会超过预算 {budget}。如果确定要继续，运行 studio resume --budget {int(spent + est + 500)}；不想继续就到此为止（已完成的步骤都保存了）。", 4)
+    s_log(f"{what}：大约再花 {est} 积分（这一单已用 {spent}，预算 {budget}）")
+
+
+def studio_run(a, S, path):
+    S_CUR.update(S=S, path=path); S.pop("last_error", None)
+    if getattr(a, "budget", None):
+        S["budget"] = int(a.budget); s_save(path, S)
+    me = sneed(*scall("/me"), "查询创作引擎账号")
+    S.setdefault("credits0", me.get("credits")); s_save(path, S)
+    spent = s_spent(S)[0] if S.get("remix") else None
+    s_log(f"积分余额 {me.get('credits')}" + (f"，这一单到目前已用 {spent}" if spent else "") + "（普通版一次大约 1500–2500 积分、45–90 分钟）")
+    if not S.get("game") and isinstance(me.get("games"), int) and isinstance(me.get("games_max"), int) and me["games"] >= me["games_max"]:
+        die(f"账号的游戏数已到上限（{me['games']} / {me['games_max']}）。先在 Moky Studio 删掉一款不要的游戏，再运行 studio resume。", 2)
+    if not S.get("remix"):
+        ups, story = [], None
+        if S["input"] == "novel":
+            ext = os.path.splitext(S["files"][0])[1].lower()
+            story = s_upload(S["files"][0], "doc", S_DOC[ext])
+        else:
+            for f in S["files"]:
+                ext = os.path.splitext(f)[1].lower()
+                ups.append(s_upload(f, "video" if S["input"] == "video" else "image", (S_VID if S["input"] == "video" else S_IMG)[ext]))
+        if not story:
+            story = sneed(*scall("/uploads", form={"kind": "doc", "name": "idea.txt", "file": ("idea.txt", "text/plain", (S.get("idea") or S_IDEA).encode())}), "上传想法")["id"]
+        th = sneed(*scall("/threads", {"game": ""}), "新建创作")["id"]
+        rx = sneed(*scall("/remix", {"thread": th, "story": story, "idea": "", "tags": [], "uploads": ups, "cast": []}), "分析素材")
+        S.update(uploads=ups, story=story, thread=th, remix=rx["id"], analyses=[rx["id"]]); s_save(path, S); s_log("第 1 步：分析素材，已排队")
+    if not S.get("picks"):
+        try:
+            R = s_poll(S["remix"], "第 1 步 分析素材", 25)
+        except StepFailed as e:
+            S.pop("remix", None); s_save(path, S)
+            s_fail(f"{e}。运行 studio resume 会重新分析素材（会再扣少量积分）。")
+        fit = R.get("fit") or {}
+        if fit.get("reason"):
+            s_log("平台判断：" + str(fit.get("reason"))[:200])
+        P, ori, tags = s_picks(R)
+        tl = R.get("titles") if isinstance(R.get("titles"), dict) else {}
+        S.update(picks=P, orientation=ori, tags=tags, title=S.get("title") or tl.get("zh") or tl.get("en") or R.get("title") or ""); s_save(path, S)
+        s_log(f"按推荐选择：模板 {P['template']}，{P['dim']}，画风 {P['style'] or '默认'}")
+    if not S.get("design"):
+        if S.get("design_fail") or S.get("redo"):
+            s_guard(S, path, "重新出设计稿", 900)
+        R = s_poll(S["remix"], "第 1 步 分析素材（已完成，读取结果）", 25)   # 已经完成的结果直接返回，不会再扣积分
+        P, ori, tags = s_picks(R)
+        S.update(picks=P, orientation=ori, tags=tags); s_save(path, S)
+        d = sneed(*scall("/design", {"remix": S["remix"], "parent": "", "notes": "", "idea": "", **S["picks"], **({"orientation": S["orientation"]} if S.get("orientation") else {}), "tags": S["tags"]}), "设计稿")
+        S["design"] = d["id"]; S.setdefault("analyses", []).append(d["id"]); s_save(path, S); s_log("第 2 步：设计稿，已排队（2D 约 7 分钟，3D 约 12 分钟，视频约 20 分钟）")
+    if not S.get("design_ok"):
+        try:
+            D = s_poll(S["design"], "第 2 步 设计稿", 60)
+        except StepFailed as e:
+            S.pop("design", None); S["design_fail"] = S.get("design_fail", 0) + 1; s_save(path, S)
+            if S["design_fail"] > 2:
+                s_fail(f"{e}。设计稿已经失败 {S['design_fail']} 次，先不要再试：运行 studio status 拿到编号，联系 Moky 客服。")
+            s_fail(f"{e}。运行 studio resume 会重新出一版设计稿（会再扣费，大约 600–900 积分）。")
+        if D.get("recommend") == "redo_design":
+            if S.get("redo", 0) >= 1:
+                S["design_ok"] = True; s_save(path, S)
+                s_log("设计稿第二次也被建议重做：不再自动重做，按这一版继续（报告里要告诉用户）")
+            else:
+                s_guard(S, path, "平台建议重做设计稿，自动再出一版", 900)
+                S.pop("design", None); S["redo"] = S.get("redo", 0) + 1; s_save(path, S)
+                return studio_run(a, S, path)
+        S["design_ok"] = True; s_save(path, S)
+    if not S.get("game"):
+        tpl = S["picks"]["template"]
+        g = sneed(*scall("/games", {"tpl": tpl, "style": s_first_style(tpl), "title": (S.get("title") or "")[:40], "thread": S["thread"]}), "新建游戏")
+        S["game"] = g["id"]; s_save(path, S)
+    if not S.get("plan"):
+        if S.get("plan_fail"):
+            s_guard(S, path, "重新生成试玩版", 1300)
+        P = S["picks"]
+        body = {"thread": S["thread"], "base": P["template"], "game": S["game"], "stage": 1, "remix": S["remix"], "board": S["design"], "version_name": "", "base_version": "", "idea": "",
+                **{k: P.get(k) for k in ("style", "scene", "dim", "play", "template") if P.get(k)}, **({"orientation": S["orientation"]} if S.get("orientation") else {}), "tags": S["tags"],
+                "chars": P.get("chars") or [], "action": P.get("action") or ""}
+        sneed(*scall("/plan", body), "生成试玩版")
+        S["plan"] = int(time.time()); s_save(path, S); s_log("第 3 步：生成试玩版，已排队（大约 20–40 分钟）")
+    if not S.get("version"):
+        t0, last = time.time(), None
+        while True:
+            st, g = scall("/games/" + S["game"])
+            v = s_latest_version(g) if st == 200 else None
+            key = (v.get("id"), v.get("status")) if v else None
+            if v and key != last:
+                last = key; s_log(f"第 3 步 试玩版「{v.get('name') or v.get('id')}」：{v.get('status')}" + ("（平台审核后自动修改一轮，改完才验收）" if "审核" in str(v.get("name") or "") else ""))
+            if v and v.get("status") == "ready":
+                S.update(version=v["id"], play_url=v.get("play_url") or v.get("url") or f"{STUDIO_SITE}/s/{S['game']}/{v['id']}/"); s_save(path, S); break
+            if v and v.get("status") == "failed":
+                S.pop("plan", None); S["plan_fail"] = S.get("plan_fail", 0) + 1; s_save(path, S)
+                if S["plan_fail"] > 2:
+                    s_fail(f"试玩版生成失败（第 {S['plan_fail']} 次）：{v.get('error') or 'unknown'}。先不要再试：运行 studio status 拿到编号，联系 Moky 客服。")
+                s_fail(f"试玩版生成失败：{v.get('error') or 'unknown'}。运行 studio resume 会重新生成（会再扣费，大约 700–1300 积分）。")
+            if time.time() - t0 > 100 * 60:
+                die("试玩版超过 100 分钟还没好。稍后运行 studio resume 接着等。", 3)
+            time.sleep(20)
+    if not S.get("accepted"):
+        sneed(*scall(f"/games/{S['game']}/stage", {"stage": 12, "from": S["version"], "confirm": 1}), "验收试玩版")
+        scall(f"/versions/{S['version']}", {"name": "v1", "saved": True}, method="PATCH")
+        S["accepted"] = True; s_save(path, S); s_log("第 4 步：已验收")
+    if not getattr(a, "no_publish", False):
+        studio_publish(S, path)
+    used, left = s_spent(S)
+    S["credits_used"] = used; s_save(path, S)
+    me = {"credits": left}
+    print(f"游戏：{S.get('title') or S['game']}　（{S['game']}）")
+    print(f"试玩地址：{S['play_url']}")
+    print("新品发布：" + ("已发布" if S.get("promoted") else "未发布"))
+    print("上架申请：" + {"pending": "已提交，等运营审核", "need_reach": "满 20 位玩家后再运行 studio publish 提交", None: "未提交"}.get(S.get("publish")))
+    if used is not None:
+        print(f"本次用了约 {used} 积分，剩余 {me.get('credits')}")
+
+
+def studio_publish(S, path):
+    if not S.get("promoted"):
+        st, j = scall(f"/games/{S['game']}/promote", {})
+        if st == 200:
+            S["promoted"] = True; s_save(path, S); s_log("已发到社区「新品发布」")
+        else:
+            s_log("发到新品发布没成功：" + str((j.get("error") or {}).get("code") if isinstance(j.get("error"), dict) else j.get("error")))
+    st, j = scall(f"/games/{S['game']}/publish", {"version": S["version"]})
+    code = (j.get("error") or {}).get("code") if isinstance(j.get("error"), dict) else j.get("error")
+    if st == 200:
+        S["publish"] = "pending"; s_log("上架申请已提交，等运营审核")
+    elif code == "studio_need_reach":
+        S["publish"] = "need_reach"; s_log("上架要先满 20 位真实玩家：把试玩地址分享出去，满了以后运行 studio publish")
+    else:
+        sneed(st, j, "提交上架申请")
+    s_save(path, S)
+
+
+def cmd_studio_create(a):
+    path = a.state
+    if os.path.exists(path) and not a.new:
+        die(f"{path} 里已经有一单在进行中。接着跑用 studio resume；要新开一单加 --new（会覆盖进度文件）。")
+    kinds = [k for k in ("image", "video", "novel") if getattr(a, k)]
+    if len(kinds) != 1:
+        die("给一种素材：--image 图片（可以多张），或 --video 一段视频，或 --novel 一份小说（txt / md / pdf / docx）。")
+    k = kinds[0]; files = getattr(a, k)
+    for f in files:
+        if not os.path.isfile(f):
+            die(f"找不到文件：{f}")
+        ext = os.path.splitext(f)[1].lower(); size = os.path.getsize(f)
+        if k == "image" and (ext not in S_IMG or size > 20 * 1024 * 1024):
+            die(f"图片要 PNG / JPG / WebP / GIF，单张不超过 20 MB：{f}")
+        if k == "video" and (ext not in S_VID or size > 100 * 1024 * 1024):
+            die(f"视频要 MP4 / MOV / WebM，不超过 100 MB，时长 30 秒以内：{f}")
+        if k == "novel" and (ext not in S_DOC or size > 20 * 1024 * 1024):
+            die(f"小说要 TXT / MD / PDF / DOCX，不超过 20 MB：{f}")
+    if k == "image" and len(files) > 6:
+        die("图片最多 6 张。")
+    if k in ("video", "novel") and len(files) > 1:
+        die("视频 ／ 小说一次只给一个文件。")
+    S = {"input": k, "files": [os.path.abspath(f) for f in files], "idea": (a.idea or "")[:2000], "title": (a.title or "")[:40], "tier": "standard", "started": int(time.time())}
+    s_save(path, S)
+    studio_run(a, S, path)
+
+
+def cmd_studio_resume(a):
+    S = s_load(a.state)
+    if not S.get("input"):
+        die(f"{a.state} 里没有进行中的创作。用 studio create 开始。")
+    studio_run(a, S, a.state)
+
+
+def cmd_studio_status(a):
+    S = s_load(a.state); S_CUR.clear()
+    if not S.get("input"):
+        die(f"{a.state} 里没有进行中的创作。")
+    step = "上架申请" if S.get("publish") else "验收" if S.get("accepted") else "试玩版已好" if S.get("version") else "生成试玩版" if S.get("plan") else "设计稿" if S.get("design") else "分析素材" if S.get("remix") else "上传"
+    print(f"素材：{S['input']}　进度：{step}　游戏：{S.get('game') or '—'}　试玩：{S.get('play_url') or '—'}")
+    if S.get("last_error"):
+        print(f"上次出错：{S['last_error']}（处理办法见 references/errors.md；修好后运行 studio resume 接着跑）")
+    if S.get("remix"):
+        print(f"编号（找客服时提供）：remix {S['remix']}" + (f"　design {S['design']}" if S.get("design") else ""))
+    if S.get("game"):
+        st, g = scall("/games/" + S["game"])
+        if st == 200:
+            v = s_latest_version(g) or {}
+            print(f"最新版本：{v.get('id', '—')} {v.get('status', '')}　审核：{(g.get('review') or {}).get('status') or '未申请'}　新品发布：{'是' if g.get('promoted') else '否'}")
+
+
+def cmd_studio_publish(a):
+    S = s_load(a.state)
+    if not S.get("accepted"):
+        die("还没验收试玩版。先运行 studio resume 跑完前面的步骤。")
+    studio_publish(S, a.state)
+    print("上架申请：" + {"pending": "已提交，等运营审核", "need_reach": "还没满 20 位玩家"}.get(S.get("publish"), "未提交"))
+
 def main():
     ap = argparse.ArgumentParser(description="Moky 命令行工具（moky-cli）", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -509,6 +929,15 @@ def main():
     p = sub.add_parser("find"); p.add_argument("query", nargs="?"); p.add_argument("--cat"); p.add_argument("--sort", choices=["plays", "new", "none"], default="plays")
     p.add_argument("--limit", type=int, default=20); p.add_argument("--region", choices=["cn", "intl"], default="cn"); p.add_argument("--lang", default="zh"); p.add_argument("--json", action="store_true")
     p.set_defaults(f=cmd_find)
+    st = sub.add_parser("studio", help="创作引擎：图片 ／ 视频 ／ 小说生成游戏（moky.ai，个人令牌 mkt_…）").add_subparsers(dest="scmd", required=True)
+    st.add_parser("me").set_defaults(f=cmd_studio_me)
+    p = st.add_parser("create"); g = p.add_argument_group("素材（三选一）")
+    g.add_argument("--image", nargs="+"); g.add_argument("--video", nargs=1); g.add_argument("--novel", nargs=1)
+    p.add_argument("--idea", help="一两句想法（可选）"); p.add_argument("--title", help="游戏名（可选，不填用平台起的名字）")
+    p.add_argument("--state", default=".moky-studio.json"); p.add_argument("--new", action="store_true"); p.add_argument("--no-publish", action="store_true"); p.add_argument("--budget", type=int, help="这一单最多花多少积分（默认 2500）"); p.set_defaults(f=cmd_studio_create)
+    p = st.add_parser("resume"); p.add_argument("--state", default=".moky-studio.json"); p.add_argument("--no-publish", action="store_true"); p.add_argument("--budget", type=int, help="这一单最多花多少积分（默认 2500）"); p.set_defaults(f=cmd_studio_resume)
+    p = st.add_parser("status"); p.add_argument("--state", default=".moky-studio.json"); p.set_defaults(f=cmd_studio_status)
+    p = st.add_parser("publish"); p.add_argument("--state", default=".moky-studio.json"); p.set_defaults(f=cmd_studio_publish)
     a = ap.parse_args()
     a.f(a)
 
